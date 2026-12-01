@@ -124,7 +124,7 @@ def paper_example(p: dict, rng: random.Random) -> dict | None:
         ans.append(f"**Mechanism:** {mech}")
     ans.append("**How to apply it:** treat this as one piece of evidence; match it to your training age, goal and current recovery state, "
                "and tell me about your situation if you'd like it turned into a concrete plan.")
-    return {"messages": build_messages(q, hits) + [{"role": "assistant", "content": "\n\n".join(ans)}],
+    return {"messages": build_messages(q, hits, assessment=False) + [{"role": "assistant", "content": "\n\n".join(ans)}],
             "meta": {"type": "literature_qa", "paper_id": p["paper_id"], "topic": p["topic"]}}
 
 
@@ -144,7 +144,7 @@ def exercise_examples(e: sqlite3.Row, mg: dict, rng: random.Random) -> list[dict
           f"**Secondary/stabilisers:** {', '.join(sec) or 'minimal'}.\n\n"
           f"**Biomechanics:** {e['joint_actions']}; force direction: {e['force'] or 'n/a'}; joints loaded: {e['joints'] or 'n/a'}.\n\n"
           f"**Execution cues:**\n{cues}\n\n**Programming:** {e['prescription']}")
-    out = [{"messages": build_messages(q1, ctx) + [{"role": "assistant", "content": a1}],
+    out = [{"messages": build_messages(q1, ctx, assessment=False) + [{"role": "assistant", "content": a1}],
             "meta": {"type": "exercise_breakdown", "exercise": e["id"]}}]
     if prim and prim[0] in mg:
         m = prim[0]
@@ -153,7 +153,7 @@ def exercise_examples(e: sqlite3.Row, mg: dict, rng: random.Random) -> list[dict
               f"**Prescription:** {e['prescription']}\n\n"
               "Count it toward roughly 10-20 hard sets per muscle per week for hypertrophy, keep most sets at 1-3 reps in reserve, and progress load or reps each week. "
               "If you tell me your current soreness, sleep and split, I'll fit it into your week. [1]")
-        out.append({"messages": build_messages(q2, ctx) + [{"role": "assistant", "content": a2}],
+        out.append({"messages": build_messages(q2, ctx, assessment=False) + [{"role": "assistant", "content": a2}],
                     "meta": {"type": "exercise_programming", "exercise": e["id"]}})
     return out
 
@@ -166,7 +166,7 @@ def muscle_examples(g: sqlite3.Row, top: list[str]) -> list[dict]:
          f"**Innervation:** {g['nerve']}.\n\n**Applied biomechanics:** {g['notes']}\n\n"
          f"**Good compound options:** {', '.join(top[:6]) or 'see the exercise library'}. Train them through a full range of motion, including the lengthened position, "
          "for 10-20 hard sets per week across 2+ sessions.")
-    return [{"messages": build_messages(q, ctx) + [{"role": "assistant", "content": a}], "meta": {"type": "muscle_group", "muscle": g["name"]}}]
+    return [{"messages": build_messages(q, ctx, assessment=False) + [{"role": "assistant", "content": a}], "meta": {"type": "muscle_group", "muscle": g["name"]}}]
 
 
 def scenario_examples(rng: random.Random) -> list[dict]:
@@ -188,7 +188,7 @@ def scenario_examples(rng: random.Random) -> list[dict]:
                                        "getting to 7-9 h is part of the treatment, not an extra.")
                     if ci.get("fatigue", 0) >= 7:
                         assessment += "\n\nWith fatigue at 7/10 or more, also take total training volume down ~30% this week while you address this."
-                    msgs = build_messages(opener, [], [], checkin)
+                    msgs = build_messages(opener, [], [], checkin, assessment=True)
                     msgs += [{"role": "assistant", "content": ask}, {"role": "user", "content": reply},
                              {"role": "assistant", "content": assessment}]
                     out.append({"messages": msgs, "meta": {"type": "condition_assessment", "scenario": sc["id"], "presentation": key}})
@@ -197,14 +197,14 @@ def scenario_examples(rng: random.Random) -> list[dict]:
 
 
 def concept_examples() -> list[dict]:
-    return [{"messages": build_messages(q, []) + [{"role": "assistant", "content": a}], "meta": {"type": "concept"}}
+    return [{"messages": build_messages(q, [], assessment=False) + [{"role": "assistant", "content": a}], "meta": {"type": "concept"}}
             for q, a in CONCEPTS]
 
 
 def refusal_examples(rng: random.Random) -> list[dict]:
     out = []
     for q in OFFTOPIC_PROMPTS:
-        out.append({"messages": build_messages(q, []) + [{"role": "assistant", "content": rng.choice(REFUSAL_VARIANTS)}],
+        out.append({"messages": build_messages(q, [], assessment=False) + [{"role": "assistant", "content": rng.choice(REFUSAL_VARIANTS)}],
                     "meta": {"type": "refusal"}})
     # refusal inside an ongoing sports conversation
     for q in rng.sample(OFFTOPIC_PROMPTS, 12):

@@ -54,7 +54,7 @@ class Retriever:
         if not m:
             return []
         rows = self.db.execute(
-            "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 4.0, 1.0) LIMIT ?",
+            "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 2.0, 1.0) LIMIT ?",
             (m, k)).fetchall()
         return [r[0] for r in rows]
 
@@ -63,17 +63,23 @@ class Retriever:
             return []
         return self.vi.search(self.embedder.embed_query(q), k)
 
-    def search(self, q: str, k: int = 6, per_doc: int = 2) -> list[dict]:
+    def search(self, q: str, k: int = 6, per_doc: int = 2, demote_kinds: tuple[str, ...] = ()) -> list[dict]:
+        """demote_kinds: document kinds to rank after everything else (e.g. ('exercise',) for symptom questions,
+        so injury/physiology evidence comes before exercise-catalogue entries)."""
         lex = self.lexical(q)
         den = self.dense(q)
         self.last_top_similarity = den[0][1] if den else None
         fused = rrf([lex, [i for i, _ in den]], weights=[1.0, 1.2])
-        out, per = [], {}
+        rows = []
         for rowid, score in fused:
-            r = self.db.execute("SELECT id, doc_id, source, title, text, citation, url FROM chunks WHERE id=?",
+            r = self.db.execute("SELECT id, doc_id, source, kind, title, text, citation, url FROM chunks WHERE id=?",
                                 (rowid,)).fetchone()
-            if not r:
-                continue
+            if r:
+                rows.append((r, score))
+        if demote_kinds:
+            rows.sort(key=lambda rs: rs[0]["kind"] in demote_kinds)  # stable: keeps RRF order within groups
+        out, per = [], {}
+        for r, score in rows:
             key = parent_doc(r["doc_id"])
             if per.get(key, 0) >= per_doc:
                 continue

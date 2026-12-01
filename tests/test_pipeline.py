@@ -254,3 +254,30 @@ def test_local_runner_http_backend_streams(monkeypatch):
     out = "".join(be.stream(build_messages("tendon pain?", [])))
     srv.shutdown()
     assert out == "Eccentric loading [1]"
+
+
+def test_assessment_mode_trigger():
+    from fadi_core.persona import needs_assessment
+    assert needs_assessment("My knees hurt after squats", [])
+    assert needs_assessment("I'm exhausted all the time and my lifts are stalling", [])
+    assert not needs_assessment("Can anthocyanins reduce delayed onset muscle soreness?", [])
+    assert not needs_assessment("My knees hurt after squats", [{"role": "user", "content": "x"}])
+    assert not needs_assessment("My knees hurt", [], CheckIn(injury_notes="patellar tendon, 3 weeks"))
+    msgs = build_messages("My knees hurt after squats", [])
+    assert "ASSESSMENT MODE" in msgs[0]["content"]
+    assert "ASSESSMENT MODE" not in build_messages("Explain the offside rule", [])[0]["content"]
+
+
+def test_assessment_fixtures_shared_with_js():
+    from fadi_core.persona import needs_assessment
+    for c in json.loads((FIXTURES / "assessment_cases.json").read_text()):
+        assert needs_assessment(c["text"], []) is c["assess"], c["text"]
+
+
+def test_symptom_detection_and_demotion(tiny_kb):
+    from fadi_core.persona import is_symptom_message
+    from fadi_core.retrieval import Retriever
+    assert is_symptom_message("My knees hurt after squats") and not is_symptom_message("Best squat variation?")
+    r = Retriever(tiny_kb[0], embedder=None)
+    hits = r.search("squat patellar tendon pain", k=3, demote_kinds=("exercise",))
+    assert hits[-1]["kind"] == "exercise" and hits[0]["kind"] != "exercise"

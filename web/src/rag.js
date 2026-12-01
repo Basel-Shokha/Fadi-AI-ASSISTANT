@@ -63,7 +63,7 @@ export class Retriever {
     const m = ftsQuery(q);
     if (!m) return [];
     return this.kb.db
-      .selectArrays('SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 4.0, 1.0) LIMIT ?', [m, k])
+      .selectArrays('SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 2.0, 1.0) LIMIT ?', [m, k])
       .map((r) => r[0]);
   }
 
@@ -73,17 +73,22 @@ export class Retriever {
     return denseSearch(this.kb.vectors, this.kb.dim, v, k, this.kb.manifest.vectors.scale);
   }
 
-  async search(q, k = 6, perDoc = 2) {
+  // demoteKinds: kinds ranked after everything else, e.g. ['exercise'] for symptom questions
+  async search(q, k = 6, perDoc = 2, demoteKinds = []) {
     const lex = this.lexical(q);
     let den = [];
     try { den = await this.dense(q); } catch (e) { console.warn('dense search unavailable', e); }
     this.lastTopSimilarity = den.length ? den[0][1] : null;
     const fused = rrf([lex, den.map((d) => d[0])], [1.0, 1.2]);
+    let rows = [];
+    for (const [rowid, score] of fused) {
+      const r = this.kb.db.selectObject('SELECT id, doc_id, source, kind, title, text, citation, url FROM chunks WHERE id=?', [rowid]);
+      if (r) rows.push([r, score]);
+    }
+    if (demoteKinds.length) rows = [...rows.filter(([r]) => !demoteKinds.includes(r.kind)), ...rows.filter(([r]) => demoteKinds.includes(r.kind))];
     const out = [];
     const per = new Map();
-    for (const [rowid, score] of fused) {
-      const r = this.kb.db.selectObject('SELECT id, doc_id, source, title, text, citation, url FROM chunks WHERE id=?', [rowid]);
-      if (!r) continue;
+    for (const [r, score] of rows) {
       const key = parentDoc(r.doc_id);
       if ((per.get(key) || 0) >= perDoc) continue;
       per.set(key, (per.get(key) || 0) + 1);

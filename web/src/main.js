@@ -2,7 +2,7 @@ import persona from '../../shared/persona.json';
 import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
-import { domainGate, buildMessages } from './persona.js';
+import { domainGate, buildMessages, isSymptomMessage, needsAssessment } from './persona.js';
 import { BrowserLLM, LocalLLM, BROWSER_MODELS, DEFAULT_BROWSER_MODEL, CUSTOM_MODEL_ID, webgpuAvailable } from './llm.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 
@@ -219,7 +219,7 @@ async function send() {
     if (state.retriever) {
       const prevUser = [...state.history].reverse().find((m) => m.role === 'user');
       const q = prevUser ? `${prevUser.content}\n${text}` : text;
-      hits = await state.retriever.search(q, 6);
+      hits = await state.retriever.search(q, 6, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
     }
     const gate = domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, state.history.length > 0);
     if (!gate.allowed) {
@@ -232,11 +232,13 @@ async function send() {
       body.innerHTML = renderMarkdown(evidenceOnlyAnswer(hits)) + sourcesHtml(hits);
       return;
     }
-    const msgs = buildMessages(persona, text, hits, state.history.slice(-8), readCheckIn());
+    const checkIn = readCheckIn();
+    const assess = needsAssessment(persona, text, state.history, checkIn);
+    const msgs = buildMessages(persona, text, hits, state.history.slice(-8), checkIn, 6000, assess);
     $('#send').hidden = true; $('#stop').hidden = false;
     let out = '';
     body.innerHTML = '<span class="typing"></span>';
-    for await (const delta of state.activeLLM.chat(msgs)) {
+    for await (const delta of state.activeLLM.chat(msgs, { maxTokens: assess ? 350 : undefined })) {
       out += delta;
       body.innerHTML = renderMarkdown(out) + '<span class="typing"></span>';
       messagesEl.scrollTop = messagesEl.scrollHeight;

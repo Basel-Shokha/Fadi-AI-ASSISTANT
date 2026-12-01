@@ -68,3 +68,11 @@ test('parseSSE yields deltas until [DONE]', async () => {
   for await (const d of parseSSE(body)) s += d;
   assert.equal(s, 'Hello');
 });
+
+test('assessment mode trigger matches python fixtures', async () => {
+  const { needsAssessment } = await import('../src/persona.js');
+  const cases = JSON.parse(readFileSync(new URL('../../tests/fixtures/assessment_cases.json', import.meta.url)));
+  for (const c of cases) assert.equal(needsAssessment(persona, c.text), c.assess, c.text);
+  assert.equal(needsAssessment(persona, 'My knees hurt', [{ role: 'user', content: 'x' }]), false);
+  assert.match(buildMessages(persona, 'My knees hurt after squats', [])[0].content, /ASSESSMENT MODE/);
+});

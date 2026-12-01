@@ -21,7 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fadi_core.persona import CheckIn, build_messages, domain_gate, load_persona  # noqa: E402
+from fadi_core.persona import (CheckIn, build_messages, domain_gate, is_symptom_message, load_persona,  # noqa: E402
+                               needs_assessment)
 
 DEFAULT_GGUF_REPO = "Qwen/Qwen2.5-3B-Instruct-GGUF"
 DEFAULT_GGUF_FILE = "qwen2.5-3b-instruct-q4_k_m.gguf"
@@ -170,7 +171,8 @@ def main():
     def answer(q: str):
         nonlocal last_hits
         prev = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
-        hits = retriever.search(f"{prev}\n{q}" if prev else q, k=args.k)
+        query = f"{prev}\n{q}" if prev else q
+        hits = retriever.search(query, k=args.k, demote_kinds=("exercise",) if is_symptom_message(query) else ())
         gate = domain_gate(q, retriever.last_top_similarity, in_conversation=bool(history))
         if not gate.allowed:
             print("\nFadi: " + persona["refusal"] + "\n")
@@ -182,10 +184,11 @@ def main():
                 print(f"\n[{i}] {h['citation']}\n    {' '.join(h['text'].split()[:70])}…")
             print()
             return
-        msgs = build_messages(q, hits, history[-8:], checkin)
+        assess = needs_assessment(q, history, checkin)
+        msgs = build_messages(q, hits, history[-8:], checkin, assessment=assess)
         print("\nFadi: ", end="", flush=True)
         out = []
-        for d in backend.stream(msgs):
+        for d in backend.stream(msgs, max_tokens=350 if assess else 900):
             out.append(d)
             print(d, end="", flush=True)
         print("\n")

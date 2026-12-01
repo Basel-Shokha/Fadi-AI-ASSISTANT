@@ -60,6 +60,22 @@ def domain_gate(text: str, top_similarity: float | None = None, sim_threshold: f
     return DomainDecision(False, s, o, "no sports signal")
 
 
+def is_symptom_message(text: str) -> bool:
+    """First-person description of a symptom (pain, soreness, fatigue, injury...)."""
+    first_person = re.search(r"\b(i|i'm|im|i've|ive|my|me|mine)\b", text.lower()) is not None
+    return first_person and _term_hits(text, load_persona()["symptom_terms"]) > 0
+
+
+def needs_assessment(text: str, history: list[dict] | None, checkin: "CheckIn | None" = None) -> bool:
+    """First message describing a symptom, with no prior conversation and no injury notes in the check-in:
+    force the 'ask diagnostic questions first' behaviour regardless of which base model is loaded."""
+    if history:
+        return False
+    if checkin and checkin.injury_notes:
+        return False
+    return is_symptom_message(text)
+
+
 @dataclass
 class CheckIn:
     soreness: int | None = None      # 0-10
@@ -103,7 +119,8 @@ def format_context(hits: list[dict], max_chars: int = 6000) -> str:
 
 
 def build_messages(user_msg: str, hits: list[dict], history: list[dict] | None = None,
-                   checkin: CheckIn | None = None, max_context_chars: int = 6000) -> list[dict]:
+                   checkin: CheckIn | None = None, max_context_chars: int = 6000,
+                   assessment: bool | None = None) -> list[dict]:
     p = load_persona()
     sys = p["system_prompt"]
     if checkin and checkin.render():
@@ -111,7 +128,11 @@ def build_messages(user_msg: str, hits: list[dict], history: list[dict] | None =
     ctx = format_context(hits, max_context_chars)
     if ctx:
         sys += "\n\nCONTEXT (retrieved evidence, cite as [n]):\n" + ctx
+    if assessment is None:
+        assessment = needs_assessment(user_msg, history, checkin)
+    if assessment:
+        sys += "\n\n" + p["assessment_instruction"]
     msgs = [{"role": "system", "content": sys}]
     msgs.extend(history or [])
-    msgs.append({"role": "user", "content": user_msg})
+    msgs.append({"role": "user", "content": f"{user_msg}\n\n{p['assessment_reminder']}" if assessment else user_msg})
     return msgs

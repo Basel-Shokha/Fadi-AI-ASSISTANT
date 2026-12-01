@@ -142,6 +142,13 @@ The notebook does the following:
   * The GGUF file and an MLC tarball go to a **GitHub Release**. Use them with `run_local.py --model <release URL>`.
   * The MLC weights go to the **Hugging Face Hub**. Paste that URL into the web app's *Custom fine-tuned weights*. This step is needed because GitHub Release downloads don't send CORS headers, so browsers can't stream weights from Releases directly, while the Hub can.
 
+## Design notes
+
+* **Assessment mode.** When the athlete's first message describes a symptom ("my knees hurt…", "I'm exhausted…"), the app and the local runner add an explicit instruction to ask complaint-specific diagnostic questions and stop. This enforces the assess-before-prescribe behaviour even on small untuned models. The fine-tuning set teaches it natively.
+* **Domain lockout runs twice.** A deterministic gate (sports vs. off-topic vocabulary, conversation context, semantic similarity to the knowledge base) refuses off-topic requests before any model call. The system prompt and the refusal training examples back it up. Python and JS share the same fixtures (`tests/fixtures/`), so both implementations behave identically.
+* **SQLite in the browser uses the official SQLite WASM build** (`@sqlite.org/sqlite-wasm`) rather than `sql.js`, because the stock `sql.js` build ships without FTS5. The same `.db` file serves Python (`sqlite3`) and the browser.
+* **Same embedding space everywhere.** Document vectors are computed offline with the exact quantised ONNX file (`Xenova/bge-small-en-v1.5`, CLS pooling, normalised) that transformers.js loads in the browser for queries. Vectors are stored as int8 (384 bytes per passage).
+
 ## Testing
 
 ```bash

@@ -21,6 +21,18 @@ export function domainGate(persona, text, topSimilarity = null, simThreshold = 0
   return { allowed: false, s, o, reason: 'no sports signal' };
 }
 
+export function isSymptomMessage(persona, text) {
+  const firstPerson = /\b(i|i'm|im|i've|ive|my|me|mine)\b/.test(text.toLowerCase());
+  return firstPerson && termHits(text, persona.symptom_terms) > 0;
+}
+
+// First message describing a symptom (no history, no injury notes): force "ask diagnostic questions first".
+export function needsAssessment(persona, text, history = [], checkIn = {}) {
+  if (history.length) return false;
+  if (checkIn.injury) return false;
+  return isSymptomMessage(persona, text);
+}
+
 export function renderCheckIn(c = {}) {
   const p = [];
   const has = (v) => v !== undefined && v !== null && v !== '';
@@ -46,11 +58,14 @@ export function formatContext(hits, maxChars = 6000) {
   return out.join('\n');
 }
 
-export function buildMessages(persona, userMsg, hits, history = [], checkIn = {}, maxContextChars = 6000) {
+export function buildMessages(persona, userMsg, hits, history = [], checkIn = {}, maxContextChars = 6000, assessment = null) {
   let sys = persona.system_prompt;
   const ci = renderCheckIn(checkIn);
   if (ci) sys += '\n\nATHLETE CHECK-IN (current state, adapt every recommendation to it): ' + ci;
   const ctx = formatContext(hits, maxContextChars);
   if (ctx) sys += '\n\nCONTEXT (retrieved evidence, cite as [n]):\n' + ctx;
-  return [{ role: 'system', content: sys }, ...history, { role: 'user', content: userMsg }];
+  if (assessment === null) assessment = needsAssessment(persona, userMsg, history, checkIn);
+  if (assessment) sys += '\n\n' + persona.assessment_instruction;
+  const content = assessment ? `${userMsg}\n\n${persona.assessment_reminder}` : userMsg;
+  return [{ role: 'system', content: sys }, ...history, { role: 'user', content }];
 }
