@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fadi Haddad AI Assistant</title>
+  <meta name="description" content="PhD-level sports scientist, exercise physiologist and biomechanics coach that runs entirely in your browser." />
+  <meta name="theme-color" content="#0b0f14" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' font-family='Arial' font-weight='700' fill='%230b0f14'%3EFH%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="logo">FH</div>
+        <div>
+          <h1>Fadi Haddad</h1>
+          <p>AI Sports Scientist</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>Athlete Condition Check-In</h2>
+        <form id="checkin" autocomplete="off">
+          <label>Muscle soreness <output id="soreness-out">–</output>
+            <input type="range" name="soreness" min="0" max="10" step="1" value="0" data-unset="1" />
+          </label>
+          <label>Fatigue <output id="fatigue-out">–</output>
+            <input type="range" name="fatigue" min="0" max="10" step="1" value="0" data-unset="1" />
+          </label>
+          <div class="row">
+            <label>Sleep (h/night)<input type="number" name="sleepHours" min="0" max="14" step="0.5" placeholder="7.5" /></label>
+            <label>Sleep quality<input type="number" name="sleepQuality" min="0" max="10" step="1" placeholder="0–10" /></label>
+          </div>
+          <label>Training split
+            <select name="split">
+              <option value="">–</option>
+              <option>Full body 3x/week</option>
+              <option>Upper/Lower 4x/week</option>
+              <option>Push/Pull/Legs 6x/week</option>
+              <option>Bro split 5x/week</option>
+              <option>Powerlifting block</option>
+              <option>Endurance (running/cycling)</option>
+              <option>Hybrid strength + endurance</option>
+              <option>Team sport in-season</option>
+              <option>Combat sport camp</option>
+            </select>
+          </label>
+          <label>Goal<input name="goal" placeholder="e.g. hypertrophy, sub-20 5k, cut weight" /></label>
+          <label>Injury / pain notes<textarea name="injury" rows="3" placeholder="e.g. sharp pain below left kneecap when descending stairs, 2 weeks"></textarea></label>
+          <div class="row">
+            <button type="button" id="checkin-clear" class="ghost">Clear</button>
+            <span class="hint" id="checkin-status">Saved on this device only</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Inference engine</h2>
+        <div class="seg" role="tablist">
+          <button type="button" data-mode="browser" class="active">Browser (WebGPU)</button>
+          <button type="button" data-mode="local">Local server</button>
+        </div>
+        <div id="browser-settings">
+          <label>Model
+            <select id="model-select"></select>
+          </label>
+          <details>
+            <summary>Custom fine-tuned weights</summary>
+            <label>MLC weights URL<input id="custom-url" placeholder="https://huggingface.co/you/fadi-haddad-3b-q4f16_1-MLC" /></label>
+            <label>Base architecture
+              <select id="custom-base"></select>
+            </label>
+            <label>Model library (.wasm) URL – optional<input id="custom-lib" placeholder="defaults to the base model's library" /></label>
+            <p class="hint">Weights must be served with CORS (Hugging Face Hub works). Select "Custom" above after saving.</p>
+            <button type="button" id="custom-save" class="ghost">Save custom model</button>
+          </details>
+        </div>
+        <div id="local-settings" hidden>
+          <label>Server URL<input id="local-url" value="http://localhost:8080" /></label>
+          <label>Model name<input id="local-model" placeholder="optional (required for Ollama, e.g. qwen2.5:7b)" /></label>
+          <button type="button" id="local-test" class="ghost">Test connection</button>
+          <p class="hint">llama.cpp: <code>llama-server -m model.gguf --port 8080</code><br />Ollama: <code>OLLAMA_ORIGINS=* ollama serve</code>, URL <code>http://localhost:11434</code></p>
+        </div>
+        <button type="button" id="load-model" class="primary">Load model</button>
+        <div class="progress" id="model-progress" hidden><div></div></div>
+        <p class="status" id="model-status">No model loaded</p>
+      </section>
+
+      <section class="panel small">
+        <h2>Knowledge base</h2>
+        <div class="progress" id="kb-progress"><div></div></div>
+        <p class="status" id="kb-status">Loading…</p>
+      </section>
+    </aside>
+
+    <main class="chat">
+      <header class="topbar">
+        <button class="icon" id="toggle-sidebar" aria-label="Toggle sidebar">☰</button>
+        <div class="title">Fadi Haddad AI Assistant <span class="badge" id="mode-badge">Browser</span></div>
+        <button class="icon" id="new-chat" title="New conversation">＋</button>
+      </header>
+      <div class="messages" id="messages" aria-live="polite"></div>
+      <div class="suggestions" id="suggestions">
+        <button>My knees hurt after squats. What could it be?</button>
+        <button>Mechanical tension vs metabolic stress for hypertrophy?</button>
+        <button>How do I raise my VO2max for a 10k?</button>
+        <button>Which muscles does the Romanian deadlift train?</button>
+        <button>Explain the offside rule</button>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="Describe how you feel, ask about training, an exercise, or a sport…" required></textarea>
+        <button type="submit" class="primary" id="send">Send</button>
+        <button type="button" class="ghost" id="stop" hidden>Stop</button>
+      </form>
+      <p class="disclaimer">Educational guidance, not medical advice. Red-flag symptoms need a physician or physiotherapist.</p>
+    </main>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+ "name": "Fadi Haddad AI Assistant knowledge base",
+ "build_id": "20261201212448",
+ "created": "2026-12-01T21:37:20Z",
+ "database": {
+  "name": "fadi_sports_core.db",
+  "files": [
+   {
+    "file": "fadi_sports_core.db",
+    "bytes": 69419008,
+    "sha256": "5532a89906cdf131470a495c69b7da2f0010fb05bd8b9129e673f03638ba0f47"
+   }
+  ],
+  "bytes": 69419008
+ },
+ "vectors": {
+  "model": "Xenova/bge-small-en-v1.5",
+  "dim": 384,
+  "dtype": "int8",
+  "scale": 127,
+  "pooling": "cls",
+  "normalize": true,
+  "query_prefix": "Represent this sentence for searching relevant passages: ",
+  "count": 20304,
+  "shards": [
+   {
+    "file": "knowledge_shard_001.bin",
+    "start": 0,
+    "count": 20304,
+    "bytes": 7796736,
+    "sha256": "6f2280ff50b6c81998fae9678cc3dd307f30102820d422c7092456a8cdb4b266"
+   }
+  ]
+ },
+ "counts": {
+  "documents": 8475,
+  "chunks": 20304,
+  "exercises": 876,
+  "muscle_groups": 17,
+  "papers": 4064,
+  "sport_rules": 75,
+  "matches": 3961,
+  "team_season_tables": 922,
+  "team_match_stats": 230
+ },
+ "chunks_by_source": {
+  "europepmc": 13284,
+  "fadi-anatomy-reference": 17,
+  "free-exercise-db": 871,
+  "openstax-ap2e": 1856,
+  "statsbomb": 400,
+  "wikipedia": 3876
+ },
+ "max_file_bytes": 94371840
+}

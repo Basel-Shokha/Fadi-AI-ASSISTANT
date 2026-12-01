@@ -1,0 +1,21 @@
+{
+  "name": "fadi-haddad-ai-assistant-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Fadi Haddad AI Assistant - static GitHub Pages app with in-browser RAG and WebLLM inference",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@mlc-ai/web-llm": "0.2.89",
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

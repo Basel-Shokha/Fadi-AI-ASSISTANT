@@ -1,0 +1,63 @@
+name: Update knowledge base
+
+on:
+  workflow_dispatch:
+    inputs:
+      papers_per_topic:
+        description: Europe PMC abstracts per topic (35 topics)
+        default: "150"
+      fulltext:
+        description: Open-access papers to pull full-text sections for
+        default: "300"
+      stages:
+        description: Comma-separated stages to (re)fetch
+        default: "exercises,europepmc,openstax,wikipedia,statsbomb"
+      rebuild_sft:
+        description: Also regenerate the SFT dataset (training/data)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore HTTP + embedding cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw
+            data/cache
+            models
+          key: fadi-kb-${{ github.run_id }}
+          restore-keys: fadi-kb-
+      - name: Run ingestion pipeline
+        run: |
+          python -m ingest.run_pipeline \
+            --stages "${{ inputs.stages }}" --force "${{ inputs.stages }}" \
+            --papers-per-topic "${{ inputs.papers_per_topic }}" --fulltext "${{ inputs.fulltext }}"
+      - name: Build SFT dataset
+        if: ${{ inputs.rebuild_sft }}
+        run: python training/build_sft.py
+      - run: python -m pytest -q
+      - name: Verify every committed file is below 90 MB
+        run: |
+          big=$(find web/public/data training/data -type f -size +90M)
+          if [ -n "$big" ]; then echo "Files over 90 MB: $big"; exit 1; fi
+      - name: Commit refreshed shards
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add web/public/data training/data
+          git diff --cached --quiet && echo "No changes" && exit 0
+          git commit -m "Refresh knowledge base ($(date -u +%Y-%m-%d))"
+          git push

@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+data/raw/
+data/staging/
+data/cache/
+models/
+release/
+node_modules/
+web/dist/
+web/public/data/sql-wasm.wasm
+training/output/
+*.gguf
+.venv/
+data/state/

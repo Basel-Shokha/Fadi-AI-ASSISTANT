@@ -1,0 +1,11 @@
+{
+ "exercise": 1752,
+ "muscle_group": 17,
+ "literature_qa": 4046,
+ "condition_assessment": 96,
+ "concept": 8,
+ "refusal": 52,
+ "total_after_weighting": 6489,
+ "train": 6295,
+ "val": 194
+}

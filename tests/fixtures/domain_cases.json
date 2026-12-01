@@ -1,0 +1,12 @@
+[
+  {"text": "Why are my quads so sore two days after leg day?", "allowed": true},
+  {"text": "How should I periodize my powerlifting meet prep?", "allowed": true},
+  {"text": "Explain the offside rule in football", "allowed": true},
+  {"text": "What is the capital of Australia and its population?", "allowed": false},
+  {"text": "Write me a story about dragons and a princess", "allowed": false},
+  {"text": "Should I invest in bitcoin or stocks this year?", "allowed": false},
+  {"text": "Fix this javascript bug in my react component", "allowed": false},
+  {"text": "hello there", "allowed": true},
+  {"text": "Is creatine safe for teenage athletes?", "allowed": true},
+  {"text": "My Achilles tendon feels stiff in the morning", "allowed": true}
+]

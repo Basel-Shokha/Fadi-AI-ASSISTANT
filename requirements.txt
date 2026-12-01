@@ -1,0 +1,10 @@
+# Core pipeline (ingest + database + local runner)
+requests>=2.31
+numpy>=1.26
+onnxruntime>=1.17
+tokenizers>=0.15
+huggingface_hub>=0.23
+# Local inference (optional, CPU)
+# llama-cpp-python>=0.2.80
+# Tests
+pytest>=8
