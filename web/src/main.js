@@ -3,14 +3,18 @@ import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
 import { domainGate, buildMessages, isSymptomMessage, needsAssessment } from './persona.js';
-import { BrowserLLM, LocalLLM, webgpuAvailable } from './llm.js';
+import { BrowserLLM, LocalLLM } from './llm.js';
+import { CpuLLM } from './cpu-llm.js';
 import { MODEL } from './model-config.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 
 const $ = (s) => document.querySelector(s);
 const DATA_URL = new URL('./data', document.baseURI).href.replace(/\/$/, '');
 // Hidden developer option: ?server=http://localhost:1234 talks to our GGUF model in LM Studio / llama.cpp instead.
-const LOCAL_SERVER = new URLSearchParams(location.search).get('server');
+const PARAMS = new URLSearchParams(location.search);
+const LOCAL_SERVER = PARAMS.get('server');
+// Default engine: CPU (no graphics card load). ?engine=gpu uses WebGPU instead.
+const USE_GPU = PARAMS.get('engine') === 'gpu';
 
 const state = { retriever: null, llm: null, history: [], busy: false, progress: 0 };
 
@@ -65,14 +69,20 @@ const modelReady = (async () => {
     state.llm = llm;
     return;
   }
-  const llm = new BrowserLLM();
+  const llm = USE_GPU ? new BrowserLLM() : new CpuLLM();
   showLoading('Getting Fadi ready…', 0);
   const firstVisitHint = `first visit only, about ${MODEL.approxDownloadGB} GB`;
   await llm.load((p) => {
     state.progress = p.progress ?? 0;
     const pct = Math.round(state.progress * 100);
-    const loadingWeights = /fetch|download|param/i.test(p.text || '');
-    showLoading(loadingWeights ? `Downloading Fadi (${firstVisitHint}): ${pct}%` : `Starting Fadi… ${pct}%`, state.progress);
+    if (USE_GPU) {
+      const loadingWeights = /fetch|download|param/i.test(p.text || '');
+      showLoading(loadingWeights ? `Downloading Fadi (${firstVisitHint}): ${pct}%` : `Starting Fadi… ${pct}%`, state.progress);
+    } else if (p.phase === 'download') {
+      showLoading(pct >= 100 ? 'Loading Fadi into memory…' : `Downloading Fadi (${firstVisitHint}): ${pct}%`, state.progress);
+    } else {
+      showLoading('Loading Fadi into memory…', 1);
+    }
   });
   state.llm = llm;
 })()
@@ -156,7 +166,7 @@ async function send() {
       // A message with its own sports topic is searched alone; a bare follow-up ("it's sharp, 2 weeks")
       // is searched together with the previous question.
       const q = prevUser && firstGate.s === 0 ? `${prevUser.content}\n${text}` : text;
-      hits = await state.retriever.search(q, 5, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
+      hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER ? 5 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
     }
     const gate = smallTalk ? firstGate : domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, inConversation);
     if (GREETING.test(text) && !state.greeted) {
@@ -182,7 +192,8 @@ async function send() {
     const generate = async (history) => {
       out = '';
       body.innerHTML = '<span class="typing"></span>';
-      const msgs = buildMessages(persona, text, hits, history, {}, 5000, assess);
+      // CPU: shorter evidence block, because reading the prompt is the slow part on a CPU.
+      const msgs = buildMessages(persona, text, hits, history, {}, USE_GPU || LOCAL_SERVER ? 5000 : 1800, assess);
       for await (const delta of state.llm.chat(msgs, { maxTokens: assess ? 350 : 900 })) {
         out += delta;
         body.innerHTML = renderMarkdown(cleanAnswer(out)) + '<span class="typing"></span>';

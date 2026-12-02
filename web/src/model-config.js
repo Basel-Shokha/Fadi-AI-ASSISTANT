@@ -11,5 +11,9 @@ export const MODEL = {
   virtualUrl: 'https://fadi-model.invalid/fadi-v1',
   // Same architecture + quantisation as WebLLM's prebuilt Qwen2.5-3B, so its compiled WebGPU kernels are reused.
   baseModelId: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',
-  approxDownloadGB: 1.7,
+  approxDownloadGB: 1.9,
+  // CPU engine (default): the same model as GGUF Q4_K_M, cut into 64 MB chunks (see parts.json).
+  cpu: {
+    baseUrl: 'https://raw.githubusercontent.com/Basel-Shokha/Fadi-AI-ASSISTANT/model-weights/fadi-v1-cpu/',
+  },
 };

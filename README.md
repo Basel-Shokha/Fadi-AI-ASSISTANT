@@ -98,9 +98,9 @@ To refresh the data from GitHub itself, go to **Actions → Update knowledge bas
 
 ### Using the web app
 
-Open the page and chat. That's all. The page shows only the conversation; **our own fine-tuned model (Fadi Haddad 3B) starts loading automatically** and runs on the visitor's graphics chip via WebGPU (Chrome or Edge on a computer; the first visit downloads ~1.7 GB, then it is cached). Messages typed while it loads are answered as soon as it is ready. Answers are grounded in the in-browser knowledge base and list their sources.
+Open the page and chat. That's all. The page shows only the conversation; **our own fine-tuned model (Fadi Haddad 3B) starts loading automatically** and runs on the visitor's **CPU** with llama.cpp compiled to WebAssembly (`wllama`, multi-threaded via `public/coi-serviceworker.js`), so the graphics card and display are left alone. The first visit downloads ~1.9 GB into the browser's private disk storage (OPFS); later visits load in seconds. `?engine=gpu` switches to WebGPU (WebLLM), which is faster but loads the graphics card. Messages typed while it loads are answered as soon as it is ready. Answers are grounded in the in-browser knowledge base and list their sources.
 
-* **Where the model lives:** the `model-weights` branch of this repo (`fadi-v1/`), served by raw.githubusercontent.com. GitHub rejects files over 100 MB, so the 155 MB embedding shard is split in two (`split.json`) and `web/src/llm-worker.js` re-joins it while downloading. Model settings: `web/src/model-config.js`.
+* **Where the model lives:** the `model-weights` branch of this repo: `fadi-v1-cpu/` (GGUF Q4_K_M as gguf-split files; the 255 MB embedding file is byte-chunked, see `parts.json`) for the CPU engine, and `fadi-v1/` (WebLLM q4f16_1), served by raw.githubusercontent.com. GitHub rejects files over 100 MB, so the 155 MB embedding shard is split in two (`split.json`) and `web/src/llm-worker.js` re-joins it while downloading. Model settings: `web/src/model-config.js`.
 * **Browser format conversion:** `python training/convert_mlc.py <merged_hf_model> <out_dir>` (pure numpy q4f16_1; reproduces the official WebLLM Qwen2.5-3B weights byte-for-byte when run on the base model).
 * **Hidden developer option:** `?server=http://localhost:1234` uses our GGUF model served by LM Studio / llama.cpp instead of WebGPU.
 

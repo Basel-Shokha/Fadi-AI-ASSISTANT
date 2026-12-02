@@ -13,7 +13,9 @@
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@mlc-ai/web-llm": "0.2.89",
-    "@sqlite.org/sqlite-wasm": "^3.54.1-build1"
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
+    "@wllama/wllama": "^4.0.0",
+    "coi-serviceworker": "^0.1.7"
   },
   "devDependencies": {
     "vite": "^8.4.0"
