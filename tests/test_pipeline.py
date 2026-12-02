@@ -192,7 +192,7 @@ def test_sft_builder(tiny_kb, tmp_path):
     stats = build(out, tmp_path / "sft")
     assert stats["literature_qa"] == 2 and stats["exercise"] == 2 and stats["refusal"] > 30
     assert stats["condition_assessment"] > 20
-    lines = (tmp_path / "sft" / "fadi_haddad_sft.jsonl").read_text().splitlines()
+    lines = [l for f in sorted((tmp_path / "sft").glob("fadi_haddad_sft_part*.jsonl")) for l in f.read_text().splitlines()]
     ex = [json.loads(x) for x in lines]
     assert len(ex) == stats["train"]
     for e in ex:

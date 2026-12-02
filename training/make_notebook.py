@@ -29,7 +29,7 @@ This notebook fine-tunes a compact open model on `fadi_haddad_sft.jsonl` (built 
 * **WebLLM / MLC (q4f16_1)** weights for the GitHub Pages app (reusing WebLLM's prebuilt WebGPU kernels for the same architecture)
 
 **Setup (once):**
-1. Upload `training/data/` (`fadi_haddad_sft.jsonl`, `fadi_haddad_sft_val.jsonl`) as a Kaggle Dataset, e.g. `fadi-haddad-sft`, and add it to this notebook.
+1. Upload `training/data/` (`fadi_haddad_sft_part*.jsonl`, `fadi_haddad_sft_val.jsonl`) as a Kaggle Dataset, e.g. `fadi-haddad-sft`, and add it to this notebook.
 2. *Settings → Accelerator → GPU T4 x2*, *Internet → On*.
 3. Optional *Add-ons → Secrets*: `HF_TOKEN` (needed for gated Llama models and for pushing the MLC weights to the Hub), `GITHUB_TOKEN` + `GITHUB_REPO` (`owner/repo`) to attach the exports to a GitHub Release.
 
@@ -85,9 +85,11 @@ def find(pattern):
     hits = sorted(glob.glob(f"/kaggle/input/**/{pattern}", recursive=True))
     return hits[0] if hits else None
 
-TRAIN_FILE = find("fadi_haddad_sft.jsonl") or "fadi_haddad_sft.jsonl"
+TRAIN_FILES = sorted(glob.glob("/kaggle/input/**/fadi_haddad_sft_part*.jsonl", recursive=True)) or \
+    sorted(glob.glob("/kaggle/input/**/fadi_haddad_sft.jsonl", recursive=True))
+TRAIN_FILE = TRAIN_FILES[0]
 VAL_FILE = find("fadi_haddad_sft_val.jsonl")
-print("train:", TRAIN_FILE, "| val:", VAL_FILE)
+print("train:", TRAIN_FILES, "| val:", VAL_FILE)
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 prev = sorted(glob.glob("/kaggle/input/**/fadi-out/checkpoint-*", recursive=True),
@@ -124,7 +126,7 @@ def encode(example):
     ids, labels = ids[:MAX_SEQ_LEN], labels[:MAX_SEQ_LEN]
     return {"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels}
 
-files = {"train": TRAIN_FILE}
+files = {"train": TRAIN_FILES}
 if VAL_FILE:
     files["validation"] = VAL_FILE
 raw = load_dataset("json", data_files=files)

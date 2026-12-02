@@ -126,7 +126,7 @@ Chat commands: `/checkin` (log soreness, fatigue, sleep, split, goal, injuries; 
 
 1. Build the dataset:
    ```bash
-   python training/build_sft.py      # → training/data/fadi_haddad_sft.jsonl (+ _val.jsonl, dataset_stats.json)
+   python training/build_sft.py      # → training/data/fadi_haddad_sft_part*.jsonl (+ _val.jsonl, dataset_stats.json)
    ```
    It contains exercise biomechanics breakdowns, muscle-group anatomy, literature-grounded Q&A with `[n]` citations (in the same CONTEXT format the app uses at inference), multi-turn **assess-then-prescribe** dialogues across several check-in states, physiology concept explanations, and strict domain-refusal examples (including refusals mid-conversation).
 2. On Kaggle, create a **Dataset** from `training/data/`.

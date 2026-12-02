@@ -1,17 +1,27 @@
 {
  "name": "Fadi Haddad AI Assistant knowledge base",
- "build_id": "20261201212448",
- "created": "2026-12-01T21:37:20Z",
+ "build_id": "20261201234212",
+ "created": "2026-12-02T00:03:51Z",
  "database": {
   "name": "fadi_sports_core.db",
   "files": [
    {
-    "file": "fadi_sports_core.db",
-    "bytes": 69419008,
-    "sha256": "5532a89906cdf131470a495c69b7da2f0010fb05bd8b9129e673f03638ba0f47"
+    "file": "fadi_sports_core.db.part001",
+    "bytes": 94371840,
+    "sha256": "1a3c268b63b9fba6e9d79c1451fc1a62b7a4e480dfc5c7016d50670e16032b24"
+   },
+   {
+    "file": "fadi_sports_core.db.part002",
+    "bytes": 94371840,
+    "sha256": "89c1c0b87accb78bbc2914cce243273324fb2e7cb28331c5023ee57a7ac8f7e7"
+   },
+   {
+    "file": "fadi_sports_core.db.part003",
+    "bytes": 10862592,
+    "sha256": "2b63c614bb0f661d5e5cfd415db321361ae2e241b41d09ecce876593106faca1"
    }
   ],
-  "bytes": 69419008
+  "bytes": 199606272
  },
  "vectors": {
   "model": "Xenova/bge-small-en-v1.5",
@@ -21,35 +31,35 @@
   "pooling": "cls",
   "normalize": true,
   "query_prefix": "Represent this sentence for searching relevant passages: ",
-  "count": 20304,
+  "count": 58126,
   "shards": [
    {
     "file": "knowledge_shard_001.bin",
     "start": 0,
-    "count": 20304,
-    "bytes": 7796736,
-    "sha256": "6f2280ff50b6c81998fae9678cc3dd307f30102820d422c7092456a8cdb4b266"
+    "count": 58126,
+    "bytes": 22320384,
+    "sha256": "610b85931517ffc2df1240ca8f9babaed0c0b8598c252ee623ff10789362d976"
    }
   ]
  },
  "counts": {
-  "documents": 8475,
-  "chunks": 20304,
+  "documents": 23640,
+  "chunks": 58126,
   "exercises": 876,
   "muscle_groups": 17,
-  "papers": 4064,
-  "sport_rules": 75,
+  "papers": 13249,
+  "sport_rules": 158,
   "matches": 3961,
   "team_season_tables": 922,
   "team_match_stats": 230
  },
  "chunks_by_source": {
-  "europepmc": 13284,
+  "europepmc": 43695,
   "fadi-anatomy-reference": 17,
   "free-exercise-db": 871,
   "openstax-ap2e": 1856,
   "statsbomb": 400,
-  "wikipedia": 3876
+  "wikipedia": 11287
  },
  "max_file_bytes": 94371840
 }

@@ -245,9 +245,14 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
     rng.shuffle(allx)
     n_val = max(1, int(len(allx) * val_frac))
     out_dir.mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "fadi_haddad_sft.jsonl", "w", encoding="utf-8") as f:
-        for x in allx[n_val:]:
-            f.write(json.dumps(x, ensure_ascii=False) + "\n")
+    # train split is sharded (<= 5000 examples, well under GitHub's file limit): fadi_haddad_sft_part001.jsonl, ...
+    for old in list(out_dir.glob("fadi_haddad_sft_part*.jsonl")) + [out_dir / "fadi_haddad_sft.jsonl"]:
+        old.unlink(missing_ok=True)
+    train = allx[n_val:]
+    for k in range(0, len(train), 5000):
+        with open(out_dir / f"fadi_haddad_sft_part{k // 5000 + 1:03d}.jsonl", "w", encoding="utf-8") as f:
+            for x in train[k:k + 5000]:
+                f.write(json.dumps(x, ensure_ascii=False) + "\n")
     with open(out_dir / "fadi_haddad_sft_val.jsonl", "w", encoding="utf-8") as f:
         for x in allx[:n_val]:
             f.write(json.dumps(x, ensure_ascii=False) + "\n")
