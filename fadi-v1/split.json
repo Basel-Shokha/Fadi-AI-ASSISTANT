@@ -1,0 +1,15 @@
+{
+ "params_shard_0.bin": {
+  "bytes": 155582464,
+  "parts": [
+   {
+    "file": "params_shard_0.bin.part0",
+    "bytes": 77791232
+   },
+   {
+    "file": "params_shard_0.bin.part1",
+    "bytes": 77791232
+   }
+  ]
+ }
+}
