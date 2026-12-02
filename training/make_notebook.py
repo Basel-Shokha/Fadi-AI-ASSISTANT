@@ -47,7 +47,7 @@ import torch
 BASE_MODEL = "Qwen/Qwen2.5-3B-Instruct"        # alternatives: "Qwen/Qwen3-4B", "meta-llama/Llama-3.2-3B-Instruct" (needs HF_TOKEN)
 MLC_BASE_MODEL_ID = "Qwen2.5-3B-Instruct-q4f16_1-MLC"   # WebLLM prebuilt model whose WebGPU library the fine-tune reuses
 MLC_CONV_TEMPLATE = "qwen2"                     # "llama-3_1" for Llama 3.2, "qwen3" for Qwen3
-RUN_NAME = "fadi-haddad-3b"
+RUN_NAME = "fadi-haddad-3b-v2"
 OUTPUT_DIR = "/kaggle/working/fadi-out"
 MAX_SEQ_LEN = 2048
 EPOCHS = 1               # v1 used 2 epochs at 2e-4 and memorised templates (train loss 0.007)
