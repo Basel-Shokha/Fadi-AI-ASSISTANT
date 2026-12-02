@@ -69,7 +69,8 @@ def is_symptom_message(text: str) -> bool:
 def needs_assessment(text: str, history: list[dict] | None, checkin: "CheckIn | None" = None) -> bool:
     """First message describing a symptom, with no prior conversation and no injury notes in the check-in:
     force the 'ask diagnostic questions first' behaviour regardless of which base model is loaded."""
-    if history:
+    # Ask diagnostic questions for the first symptom of the conversation (small talk before it doesn't count).
+    if any(m["role"] == "user" and is_symptom_message(m["content"]) for m in (history or [])):
         return False
     if checkin and checkin.injury_notes:
         return False

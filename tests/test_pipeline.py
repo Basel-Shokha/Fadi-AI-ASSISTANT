@@ -261,7 +261,8 @@ def test_assessment_mode_trigger():
     assert needs_assessment("My knees hurt after squats", [])
     assert needs_assessment("I'm exhausted all the time and my lifts are stalling", [])
     assert not needs_assessment("Can anthocyanins reduce delayed onset muscle soreness?", [])
-    assert not needs_assessment("My knees hurt after squats", [{"role": "user", "content": "x"}])
+    assert needs_assessment("My knees hurt after squats", [{"role": "user", "content": "hey"}])  # small talk first
+    assert not needs_assessment("still hurts", [{"role": "user", "content": "My knees hurt after squats"}])
     assert not needs_assessment("My knees hurt", [], CheckIn(injury_notes="patellar tendon, 3 weeks"))
     msgs = build_messages("My knees hurt after squats", [])
     assert "ASSESSMENT MODE" in msgs[0]["content"]

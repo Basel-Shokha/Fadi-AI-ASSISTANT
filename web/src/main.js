@@ -96,6 +96,18 @@ export function cleanAnswer(t) {
   return t.replace(/^\s*\(I can see from your (?:training log|check-in|log)[^)]*\)\.?\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const GREETING = /^\s*(hi+|hey+|hello+|yo|hiya|sup|good (morning|afternoon|evening)|salam|shalom|marhaba|ahlan)[\s!.?]*$/i;
+
+// Natural replies for short messages the model mishandles (v1 tends to refuse them).
+export function smallTalkReply(text) {
+  const t = text.toLowerCase();
+  if (/thank|thx|appreciate/.test(t)) return "You're welcome! Anything else about your training, recovery or nutrition?";
+  if (/^(ok|okay|k|cool|nice|great|got it|alright)\b/.test(t)) return 'Great. What would you like to work on next?';
+  if (/bye|see you|later|good night/.test(t)) return 'Good luck with your training! Come back any time.';
+  if (GREETING.test(text)) return 'Hey again! What can I help you with today: training, an injury, nutrition or a sport?';
+  return persona.help_reply;
+}
+
 export function isModelRefusal(t) {
   return /outside my area|can't help with that|I only cover sports|exclusively the Fadi Haddad/i.test(t) && t.length < 600;
 }
@@ -115,7 +127,7 @@ function greet() {
   addMessage('assistant', renderMarkdown(persona.greeting));
 }
 greet();
-$('#new-chat').onclick = () => { if (!state.busy) greet(); };
+$('#new-chat').onclick = () => { if (!state.busy) { state.greeted = false; greet(); } };
 
 const input = $('#input');
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(180, input.scrollHeight) + 'px'; });
@@ -138,7 +150,7 @@ async function send() {
     const inConversation = state.history.length > 0;
     let hits = [];
     const firstGate = domainGate(persona, text, null, 0.62, inConversation);
-    const smallTalk = firstGate.reason === 'short conversational turn';
+    const smallTalk = firstGate.s === 0 && text.split(/\s+/).length <= 4 && !isSymptomMessage(persona, text);
     if (state.retriever && !smallTalk) {
       const prevUser = [...state.history].reverse().find((m) => m.role === 'user');
       // A message with its own sports topic is searched alone; a bare follow-up ("it's sharp, 2 weeks")
@@ -147,8 +159,9 @@ async function send() {
       hits = await state.retriever.search(q, 5, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
     }
     const gate = smallTalk ? firstGate : domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, inConversation);
-    if (smallTalk && !inConversation && !isSymptomMessage(persona, text)) {
-      // "hey", "thanks", "who are you": a fixed friendly reply keeps the model's context clean.
+    if (GREETING.test(text) && !state.greeted) {
+      // A plain "hi"/"hey" gets one quick friendly reply; everything else goes to our model.
+      state.greeted = true;
       body.innerHTML = renderMarkdown(persona.small_talk);
       return;
     }
@@ -180,6 +193,8 @@ async function send() {
     // The model sometimes refuses a clearly sports-related question after a long conversation:
     // our own domain check says it is in scope, so answer it again without the earlier turns.
     if (isModelRefusal(out) && gate.s > 0 && state.history.length) await generate([]);
+    // A short in-scope message ("can u help me", "thanks") must never get a refusal.
+    if (isModelRefusal(out) && smallTalk) out = smallTalkReply(text);
     out = cleanAnswer(out);
     body.innerHTML = renderMarkdown(out || '…') + sourcesHtml(hits);
     state.history.push({ role: 'user', content: text }, { role: 'assistant', content: out });

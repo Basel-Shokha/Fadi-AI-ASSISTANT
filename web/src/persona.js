@@ -28,7 +28,8 @@ export function isSymptomMessage(persona, text) {
 
 // First message describing a symptom (no history, no injury notes): force "ask diagnostic questions first".
 export function needsAssessment(persona, text, history = [], checkIn = {}) {
-  if (history.length) return false;
+  // Ask diagnostic questions for the first symptom of the conversation (small talk before it doesn't count).
+  if (history.some((m) => m.role === 'user' && isSymptomMessage(persona, m.content))) return false;
   if (checkIn.injury) return false;
   return isSymptomMessage(persona, text);
 }

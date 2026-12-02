@@ -73,7 +73,8 @@ test('assessment mode trigger matches python fixtures', async () => {
   const { needsAssessment } = await import('../src/persona.js');
   const cases = JSON.parse(readFileSync(new URL('../../tests/fixtures/assessment_cases.json', import.meta.url)));
   for (const c of cases) assert.equal(needsAssessment(persona, c.text), c.assess, c.text);
-  assert.equal(needsAssessment(persona, 'My knees hurt', [{ role: 'user', content: 'x' }]), false);
+  assert.equal(needsAssessment(persona, 'My knees hurt', [{ role: 'user', content: 'hey' }]), true);
+  assert.equal(needsAssessment(persona, 'my knee still hurts', [{ role: 'user', content: 'My knees hurt' }]), false);
   assert.match(buildMessages(persona, 'My knees hurt after squats', [])[0].content, /ASSESSMENT MODE/);
 });
 
