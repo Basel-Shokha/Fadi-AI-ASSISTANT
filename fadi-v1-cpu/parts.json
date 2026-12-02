@@ -1,0 +1,123 @@
+{
+ "file": "fadi-v1-q4km.gguf",
+ "bytes": 1929902624,
+ "sha256": "877bdf037fbd8ceb65c1f3cf76301acfeb5a68319d6222f392246bb7847fe0e9",
+ "parts": [
+  {
+   "file": "fadi-v1-q4km.gguf.part000",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part001",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part002",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part003",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part004",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part005",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part006",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part007",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part008",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part009",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part010",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part011",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part012",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part013",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part014",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part015",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part016",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part017",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part018",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part019",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part020",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part021",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part022",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part023",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part024",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part025",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part026",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part027",
+   "bytes": 67108864
+  },
+  {
+   "file": "fadi-v1-q4km.gguf.part028",
+   "bytes": 50854432
+  }
+ ]
+}
