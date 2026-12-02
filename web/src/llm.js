@@ -2,62 +2,46 @@
 // (llama.cpp `llama-server` on :8080, Ollama on :11434, LM Studio, ...).
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
 import { parseSSE } from './llm-sse.js';
+import { MODEL } from './model-config.js';
 
 export { parseSSE };
-
-export const BROWSER_MODELS = [
-  { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 1.5B Instruct (default, ~1 GB)' },
-  { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 3B Instruct (~2 GB, best quality)' },
-  { id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 3B Instruct (~2 GB)' },
-  { id: 'Qwen3-4B-q4f16_1-MLC', label: 'Qwen3 4B (~2.5 GB)' },
-  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 1B Instruct (~0.9 GB, low-end GPUs)' },
-  { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 0.5B Instruct (~0.4 GB, fastest)' },
-];
-export const DEFAULT_BROWSER_MODEL = BROWSER_MODELS[0].id;
-export const CUSTOM_MODEL_ID = 'Fadi-Haddad-Custom-MLC';
 
 export function webgpuAvailable() {
   return typeof navigator !== 'undefined' && 'gpu' in navigator;
 }
 
-/** Build the WebLLM appConfig. A custom fine-tuned model reuses the compiled WebGPU library of the
- *  base architecture it was fine-tuned from (same architecture + quantisation => same kernels). */
-export function buildAppConfig(custom) {
-  const list = [...prebuiltAppConfig.model_list];
-  if (custom && custom.url) {
-    const base = list.find((m) => m.model_id === custom.baseModelId);
-    if (!base) throw new Error(`Unknown base model ${custom.baseModelId}`);
-    list.push({
-      model: custom.url,
-      model_id: CUSTOM_MODEL_ID,
-      model_lib: custom.libUrl || base.model_lib,
+/** WebLLM config containing only our model. IndexedDB cache backend: it downloads through fetch(), which
+ *  llm-worker.js routes to the GitHub-hosted (partly split) weight files. */
+export function buildAppConfig() {
+  const base = prebuiltAppConfig.model_list.find((m) => m.model_id === MODEL.baseModelId);
+  if (!base) throw new Error(`WebLLM has no prebuilt library for ${MODEL.baseModelId}`);
+  return {
+    model_list: [{
+      model: MODEL.virtualUrl,
+      model_id: MODEL.id,
+      model_lib: base.model_lib,
       overrides: { context_window_size: 4096 },
       vram_required_MB: base.vram_required_MB,
       low_resource_required: base.low_resource_required,
-    });
-  }
-  return { ...prebuiltAppConfig, model_list: list };
+    }],
+    cacheBackend: 'indexeddb',
+  };
 }
 
 export class BrowserLLM {
   constructor() { this.engine = null; this.modelId = null; }
 
-  async load(modelId, custom, onProgress) {
-    if (!webgpuAvailable()) throw new Error('WebGPU is not available in this browser. Use Chrome/Edge 113+ or switch to Local mode.');
-    if (this.engine && this.modelId === modelId) return;
-    const appConfig = buildAppConfig(custom);
-    if (this.engine) await this.engine.reload(modelId);
-    else {
-      this.engine = await CreateWebWorkerMLCEngine(
-        new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' }),
-        modelId, { appConfig, initProgressCallback: onProgress });
-    }
-    this.modelId = modelId;
+  async load(onProgress) {
+    if (!webgpuAvailable()) throw new Error('NO_WEBGPU');
+    if (this.engine) return;
+    this.engine = await CreateWebWorkerMLCEngine(
+      new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' }),
+      MODEL.id, { appConfig: buildAppConfig(), initProgressCallback: onProgress });
   }
 
   async *chat(messages, opts = {}) {
     const stream = await this.engine.chat.completions.create({
-      messages, stream: true, temperature: opts.temperature ?? 0.4, top_p: 0.9,
+      messages, stream: true, temperature: opts.temperature ?? 0.3, top_p: 0.9,
       max_tokens: opts.maxTokens ?? 900, repetition_penalty: 1.05,
     });
     for await (const chunk of stream) {
@@ -88,7 +72,7 @@ export class LocalLLM {
     const r = await fetch(`${this.baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: this.model, messages, stream: true, temperature: opts.temperature ?? 0.4,
+      body: JSON.stringify({ model: this.model, messages, stream: true, temperature: opts.temperature ?? 0.3,
         max_tokens: opts.maxTokens ?? 1200 }),
       signal: this.ctrl.signal,
     });

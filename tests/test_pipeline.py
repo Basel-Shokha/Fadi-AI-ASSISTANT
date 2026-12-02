@@ -310,3 +310,15 @@ def test_compressed_kb_roundtrip(tmp_path, monkeypatch):
 def test_fts_query_keeps_vitamin_letter():
     assert fts_query("foods high in vitamin D") == '"foods"* OR "high"* OR "vitamin"* OR "d"'
     assert fts_query("a d e") == ""
+
+
+def test_mlc_q4_quantize_matches_spec():
+    from training.convert_mlc import quantize
+    w = np.zeros((2, 32), np.float16)
+    w[0, :8] = [0.7, -0.7, 0.35, 0, 0.1, -0.1, 0.69, -0.0]
+    q, s = quantize(w)
+    assert q.shape == (2, 4) and s.shape == (2, 1) and s.dtype == np.float16
+    assert s[0, 0] == np.float16(np.float16(0.7) * np.float16(1 / 7))
+    nib = [(int(q[0, 0]) >> (4 * j)) & 0xF for j in range(8)]
+    assert nib[0] == 14 and nib[1] == 0 and nib[3] == 7  # +max -> 14, -max -> 0, zero -> 7
+    assert all(((int(v) >> (4 * j)) & 0xF) == 7 for v in q[1] for j in range(8))  # all-zero group decodes to 0

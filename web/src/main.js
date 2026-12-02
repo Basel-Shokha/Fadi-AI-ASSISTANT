@@ -3,168 +3,101 @@ import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
 import { domainGate, buildMessages, isSymptomMessage, needsAssessment } from './persona.js';
-import { BrowserLLM, LocalLLM, BROWSER_MODELS, DEFAULT_BROWSER_MODEL, CUSTOM_MODEL_ID, webgpuAvailable } from './llm.js';
+import { BrowserLLM, LocalLLM, webgpuAvailable } from './llm.js';
+import { MODEL } from './model-config.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 
 const $ = (s) => document.querySelector(s);
 const DATA_URL = new URL('./data', document.baseURI).href.replace(/\/$/, '');
+// Hidden developer option: ?server=http://localhost:1234 talks to our GGUF model in LM Studio / llama.cpp instead.
+const LOCAL_SERVER = new URLSearchParams(location.search).get('server');
 
-// ---------- persistent settings (per device; storage may be unavailable) ----------
-const store = {
-  get(k, d) { try { const v = localStorage.getItem('fadi.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('fadi.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
+const state = { retriever: null, llm: null, history: [], busy: false, progress: 0 };
 
-const state = {
-  kb: null, retriever: null, embedder: null,
-  mode: store.get('mode', 'browser'),
-  browserLLM: new BrowserLLM(), localLLM: null, activeLLM: null,
-  history: [], busy: false,
-};
+// ---------------- loading banner ----------------
+const loader = $('#loader');
+function showLoading(text, frac) {
+  loader.hidden = false;
+  loader.classList.remove('error');
+  $('#loader-text').textContent = text;
+  if (frac !== undefined) $('#loader-bar').style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+}
+function showError(html) {
+  loader.hidden = false;
+  loader.classList.add('error');
+  $('#loader-text').innerHTML = html;
+  loader.querySelector('.progress').hidden = true;
+}
 
-// ---------- check-in sidebar ----------
-const checkinForm = $('#checkin');
-function readCheckIn() {
-  const f = new FormData(checkinForm);
-  const c = {};
-  for (const [k, v] of f.entries()) {
-    const el = checkinForm.elements[k];
-    if (el.type === 'range' && el.dataset.unset === '1') continue;
-    if (v !== '') c[k] = el.type === 'number' || el.type === 'range' ? Number(v) : v;
+// ---------------- knowledge base (evidence for answers) ----------------
+const kbReady = loadKnowledgeBase(DATA_URL)
+  .then((kb) => {
+    const embedder = new Embedder(kb.manifest);
+    state.retriever = new Retriever(kb, embedder);
+    embedder.init().catch((e) => console.warn('embedder unavailable, keyword search only', e));
+  })
+  .catch((e) => console.error('knowledge base failed to load', e));
+
+// ---------------- our model ----------------
+function friendlyLoadError(e) {
+  const msg = String(e?.message || e);
+  const link = `<a href="${escapeHtml(location.href.split('?')[0])}" style="color:var(--accent-2)">${escapeHtml(location.host + location.pathname)}</a>`;
+  if (msg === 'NO_WEBGPU' || /compatible GPU|WebGPU/i.test(msg)) {
+    return `Fadi runs on your device's graphics chip, and this browser can't do that.<br><br>
+      <b>Please open ${link} on a computer in Google Chrome or Microsoft Edge.</b>`;
   }
-  return c;
-}
-function writeCheckIn(c) {
-  for (const el of checkinForm.elements) {
-    if (!el.name) continue;
-    if (c[el.name] !== undefined) { el.value = c[el.name]; if (el.type === 'range') el.dataset.unset = '0'; }
-    else if (el.type === 'range') { el.value = 0; el.dataset.unset = '1'; }
-    else el.value = '';
+  if (/shader-f16|f16/i.test(msg)) {
+    return `This device's graphics chip is too old to run Fadi.<br><br>
+      <b>Please open ${link} on a newer computer in Chrome or Edge.</b>`;
   }
-  for (const n of ['soreness', 'fatigue']) $(`#${n}-out`).textContent = c[n] ?? '–';
-}
-checkinForm.addEventListener('input', (e) => {
-  if (e.target.type === 'range') { e.target.dataset.unset = '0'; $(`#${e.target.name}-out`).textContent = e.target.value; }
-  store.set('checkin', readCheckIn());
-  $('#checkin-status').textContent = 'Saved · the assistant adapts to this';
-});
-$('#checkin-clear').onclick = () => { writeCheckIn({}); store.set('checkin', {}); $('#checkin-status').textContent = 'Cleared'; };
-writeCheckIn(store.get('checkin', {}));
-
-// ---------- engine settings ----------
-const modelSelect = $('#model-select');
-const customBase = $('#custom-base');
-function fillModelSelect() {
-  const custom = store.get('custom', null);
-  modelSelect.innerHTML = BROWSER_MODELS.map((m) => `<option value="${m.id}">${m.label}</option>`).join('') +
-    (custom?.url ? `<option value="${CUSTOM_MODEL_ID}">Custom: Fadi Haddad fine-tune</option>` : '');
-  modelSelect.value = store.get('browserModel', custom?.url ? CUSTOM_MODEL_ID : DEFAULT_BROWSER_MODEL);
-  if (!modelSelect.value) modelSelect.value = DEFAULT_BROWSER_MODEL;
-  customBase.innerHTML = BROWSER_MODELS.map((m) => `<option value="${m.id}">${m.id}</option>`).join('');
-  if (custom) { $('#custom-url').value = custom.url || ''; customBase.value = custom.baseModelId; $('#custom-lib').value = custom.libUrl || ''; }
-  else customBase.value = 'Qwen2.5-3B-Instruct-q4f16_1-MLC';
-}
-fillModelSelect();
-modelSelect.onchange = () => store.set('browserModel', modelSelect.value);
-$('#custom-save').onclick = () => {
-  const url = $('#custom-url').value.trim();
-  store.set('custom', url ? { url, baseModelId: customBase.value, libUrl: $('#custom-lib').value.trim() } : null);
-  if (url) store.set('browserModel', CUSTOM_MODEL_ID);
-  fillModelSelect();
-  setStatus('#model-status', url ? 'Custom model saved. Click "Load model".' : 'Custom model removed.');
-};
-$('#local-url').value = store.get('localUrl', 'http://localhost:8080');
-$('#local-model').value = store.get('localModel', '');
-$('#local-url').onchange = (e) => store.set('localUrl', e.target.value.trim());
-$('#local-model').onchange = (e) => store.set('localModel', e.target.value.trim());
-
-function setMode(mode) {
-  state.mode = mode;
-  store.set('mode', mode);
-  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
-  $('#browser-settings').hidden = mode !== 'browser';
-  $('#local-settings').hidden = mode !== 'local';
-  $('#mode-badge').textContent = mode === 'browser' ? 'Browser' : 'Local';
-  state.activeLLM = null;
-  setStatus('#model-status', mode === 'browser' ? (webgpuAvailable() ? 'No model loaded' : 'WebGPU not available: use Local mode or Chrome/Edge 113+') : 'Not connected');
-}
-document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
-setMode(state.mode);
-
-function setStatus(sel, text, cls = '') {
-  const el = $(sel);
-  el.textContent = text;
-  el.className = 'status ' + cls;
-}
-function setProgress(sel, frac) {
-  const el = $(sel);
-  el.hidden = false;
-  el.firstElementChild.style.width = `${Math.round(Math.min(1, Math.max(0, frac)) * 100)}%`;
-}
-
-async function connectLocal() {
-  const llm = new LocalLLM($('#local-url').value.trim(), $('#local-model').value.trim());
-  setStatus('#model-status', 'Connecting…');
-  const models = await llm.ping();
-  if (!llm.model || llm.model === 'local') llm.model = models[0] || 'local';
-  state.localLLM = llm;
-  state.activeLLM = llm;
-  setStatus('#model-status', `Connected · ${llm.model}`, 'ok');
-}
-
-$('#local-test').onclick = () => connectLocal().catch((e) => setStatus('#model-status', `Connection failed: ${e.message}. Is the server running with CORS enabled?`, 'err'));
-
-$('#load-model').onclick = async () => {
-  const btn = $('#load-model');
-  btn.disabled = true;
-  try {
-    if (state.mode === 'local') { await connectLocal(); return; }
-    const id = modelSelect.value;
-    setStatus('#model-status', 'Downloading model (first time only, cached afterwards)…');
-    await state.browserLLM.load(id, store.get('custom', null), (p) => {
-      setProgress('#model-progress', p.progress ?? 0);
-      setStatus('#model-status', p.text || 'Loading…');
-    });
-    state.activeLLM = state.browserLLM;
-    setProgress('#model-progress', 1);
-    setStatus('#model-status', `Ready · ${id}`, 'ok');
-  } catch (e) {
-    console.error(e);
-    setStatus('#model-status', `Failed: ${e.message}`, 'err');
-  } finally { btn.disabled = false; }
-};
-
-// ---------- knowledge base ----------
-const kbReady = (async () => {
-  try {
-    const kb = await loadKnowledgeBase(DATA_URL, ({ loaded, total }) => {
-      setProgress('#kb-progress', loaded / total);
-      setStatus('#kb-status', `Downloading knowledge base… ${(loaded / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB`);
-    });
-    state.kb = kb;
-    state.embedder = new Embedder(kb.manifest);
-    state.retriever = new Retriever(kb, state.embedder);
-    const c = kb.manifest.counts;
-    setProgress('#kb-progress', 1);
-    setStatus('#kb-status', `${c.chunks.toLocaleString()} passages · ${c.papers.toLocaleString()} papers · ${c.exercises} exercises · ${c.matches.toLocaleString()} matches`, 'ok');
-    // warm up the query embedder in the background
-    state.embedder.init().catch((e) => console.warn('embedder unavailable, lexical search only', e));
-  } catch (e) {
-    console.error(e);
-    setStatus('#kb-status', `Knowledge base failed to load: ${e.message}`, 'err');
+  if (/memory|OOM|allocate|device lost|lost/i.test(msg)) {
+    return `This device doesn't have enough graphics memory to run Fadi.<br><br>
+      <b>Please open ${link} on a computer with Chrome or Edge</b> (most laptops from the last few years work).`;
   }
-})();
+  return `Fadi couldn't start: ${escapeHtml(msg)}<br><br>Please reload the page. If it keeps happening, try Chrome or Edge on a computer.`;
+}
 
-// ---------- chat UI ----------
+const modelReady = (async () => {
+  if (LOCAL_SERVER) {
+    const llm = new LocalLLM(LOCAL_SERVER, '');
+    const models = await llm.ping();
+    llm.model = models[0] || 'local';
+    state.llm = llm;
+    return;
+  }
+  const llm = new BrowserLLM();
+  showLoading('Getting Fadi ready…', 0);
+  const firstVisitHint = `first visit only, about ${MODEL.approxDownloadGB} GB`;
+  await llm.load((p) => {
+    state.progress = p.progress ?? 0;
+    const pct = Math.round(state.progress * 100);
+    const loadingWeights = /fetch|download|param/i.test(p.text || '');
+    showLoading(loadingWeights ? `Downloading Fadi (${firstVisitHint}): ${pct}%` : `Starting Fadi… ${pct}%`, state.progress);
+  });
+  state.llm = llm;
+})()
+  .then(() => { loader.hidden = true; $('#input').focus(); })
+  .catch((e) => { console.error(e); showError(friendlyLoadError(e)); throw e; });
+modelReady.catch(() => {});
+
+// ---------------- chat ----------------
 const messagesEl = $('#messages');
-
 function addMessage(role, html, extraClass = '') {
   const div = document.createElement('div');
   div.className = `msg ${role} ${extraClass}`;
-  div.innerHTML = `<div class="avatar">${role === 'user' ? 'You' : 'FH'}</div><div class="body">${html}</div>`;
+  div.innerHTML = `<div class="avatar">${role === 'user' ? '' : 'FH'}</div><div class="body">${html}</div>`;
   messagesEl.appendChild(div);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return div.querySelector('.body');
+}
+
+// v1 sometimes invents "(I can see from your training log: ...)" although the app collects no log: hide such lines.
+export function cleanAnswer(t) {
+  return t.replace(/^\s*\(I can see from your (?:training log|check-in|log)[^)]*\)\.?\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function isModelRefusal(t) {
+  return /outside my area|can't help with that|I only cover sports|exclusively the Fadi Haddad/i.test(t) && t.length < 600;
 }
 
 function sourcesHtml(hits) {
@@ -173,36 +106,22 @@ function sourcesHtml(hits) {
     const label = escapeHtml(h.citation || h.title);
     return `<li>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${label}</a>` : label}</li>`;
   }).join('');
-  return `<details class="sources"><summary>${hits.length} sources retrieved</summary><ol>${items}</ol></details>`;
-}
-
-function evidenceOnlyAnswer(hits) {
-  if (!hits.length) return 'I could not find relevant evidence in the knowledge base for that.';
-  const seen = new Set();
-  const unique = hits.filter((h) => !seen.has(h.title) && seen.add(h.title));
-  const bullets = unique.slice(0, 5).map((h, i) => {
-    const words = h.text.split(/\s+/);
-    return `- **[${i + 1}] ${h.title}**: ${words.slice(0, 60).join(' ')}${words.length > 60 ? '…' : ''}`;
-  });
-  return `*No language model is loaded yet, so here is the most relevant evidence from the knowledge base. Load a model in the sidebar for a full coaching answer.*\n\n${bullets.join('\n')}`;
+  return `<details class="sources"><summary>Sources (${hits.length})</summary><ol>${items}</ol></details>`;
 }
 
 function greet() {
   messagesEl.innerHTML = '';
+  state.history = [];
   addMessage('assistant', renderMarkdown(persona.greeting));
-  $('#suggestions').hidden = false;
 }
 greet();
-
-$('#new-chat').onclick = () => { state.history = []; greet(); };
-$('#toggle-sidebar').onclick = () => $('#sidebar').classList.toggle('open');
-document.querySelectorAll('#suggestions button').forEach((b) => (b.onclick = () => { $('#input').value = b.textContent; send(); }));
+$('#new-chat').onclick = () => { if (!state.busy) greet(); };
 
 const input = $('#input');
-input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; });
+input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(180, input.scrollHeight) + 'px'; });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 $('#composer').addEventListener('submit', (e) => { e.preventDefault(); send(); });
-$('#stop').onclick = () => state.activeLLM?.interrupt();
+$('#stop').onclick = () => state.llm?.interrupt();
 
 async function send() {
   const text = input.value.trim();
@@ -210,44 +129,68 @@ async function send() {
   state.busy = true;
   input.value = '';
   input.style.height = 'auto';
-  $('#suggestions').hidden = true;
   addMessage('user', escapeHtml(text).replace(/\n/g, '<br>'));
-  const body = addMessage('assistant', '<span class="typing">Searching the evidence base</span>');
+  const body = addMessage('assistant', '<span class="typing"></span>');
+  let out = '';
   try {
+    // Evidence retrieval (skip for small talk like "hey" / "thanks").
     await kbReady;
+    const inConversation = state.history.length > 0;
     let hits = [];
-    if (state.retriever) {
+    const firstGate = domainGate(persona, text, null, 0.62, inConversation);
+    const smallTalk = firstGate.reason === 'short conversational turn';
+    if (state.retriever && !smallTalk) {
       const prevUser = [...state.history].reverse().find((m) => m.role === 'user');
-      const q = prevUser ? `${prevUser.content}\n${text}` : text;
-      hits = await state.retriever.search(q, 6, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
+      // A message with its own sports topic is searched alone; a bare follow-up ("it's sharp, 2 weeks")
+      // is searched together with the previous question.
+      const q = prevUser && firstGate.s === 0 ? `${prevUser.content}\n${text}` : text;
+      hits = await state.retriever.search(q, 5, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
     }
-    const gate = domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, state.history.length > 0);
+    const gate = smallTalk ? firstGate : domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, inConversation);
+    if (smallTalk && !inConversation && !isSymptomMessage(persona, text)) {
+      // "hey", "thanks", "who are you": a fixed friendly reply keeps the model's context clean.
+      body.innerHTML = renderMarkdown(persona.small_talk);
+      return;
+    }
     if (!gate.allowed) {
       body.parentElement.classList.add('refusal');
       body.innerHTML = renderMarkdown(persona.refusal);
-      state.history.push({ role: 'user', content: text }, { role: 'assistant', content: persona.refusal });
-      return;
+      return; // refusals are not added to the model's context
+
     }
-    if (!state.activeLLM) {
-      body.innerHTML = renderMarkdown(evidenceOnlyAnswer(hits)) + sourcesHtml(hits);
-      return;
+
+    if (!state.llm) {
+      body.innerHTML = '<span class="waiting">Fadi is still getting ready. Your message will be answered automatically in a moment…</span>';
+      await modelReady;
     }
-    const checkIn = readCheckIn();
-    const assess = needsAssessment(persona, text, state.history, checkIn);
-    const msgs = buildMessages(persona, text, hits, state.history.slice(-8), checkIn, 6000, assess);
+
+    const assess = needsAssessment(persona, text, state.history, {});
     $('#send').hidden = true; $('#stop').hidden = false;
-    let out = '';
-    body.innerHTML = '<span class="typing"></span>';
-    for await (const delta of state.activeLLM.chat(msgs, { maxTokens: assess ? 350 : undefined })) {
-      out += delta;
-      body.innerHTML = renderMarkdown(out) + '<span class="typing"></span>';
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
-    body.innerHTML = renderMarkdown(out) + sourcesHtml(hits);
+    const generate = async (history) => {
+      out = '';
+      body.innerHTML = '<span class="typing"></span>';
+      const msgs = buildMessages(persona, text, hits, history, {}, 5000, assess);
+      for await (const delta of state.llm.chat(msgs, { maxTokens: assess ? 350 : 900 })) {
+        out += delta;
+        body.innerHTML = renderMarkdown(cleanAnswer(out)) + '<span class="typing"></span>';
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    };
+    await generate(state.history.slice(-6));
+    // The model sometimes refuses a clearly sports-related question after a long conversation:
+    // our own domain check says it is in scope, so answer it again without the earlier turns.
+    if (isModelRefusal(out) && gate.s > 0 && state.history.length) await generate([]);
+    out = cleanAnswer(out);
+    body.innerHTML = renderMarkdown(out || '…') + sourcesHtml(hits);
     state.history.push({ role: 'user', content: text }, { role: 'assistant', content: out });
   } catch (e) {
     console.error(e);
-    body.innerHTML = `<p class="status err">${escapeHtml(e.message || String(e))}</p>`;
+    if (out) {
+      body.innerHTML = renderMarkdown(out);
+      state.history.push({ role: 'user', content: text }, { role: 'assistant', content: out });
+    } else {
+      body.innerHTML = '<span class="waiting">Fadi can\'t answer on this device. See the message at the top of the page.</span>';
+    }
   } finally {
     state.busy = false;
     $('#send').hidden = false; $('#stop').hidden = true;

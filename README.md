@@ -98,15 +98,11 @@ To refresh the data from GitHub itself, go to **Actions → Update knowledge bas
 
 ### Using the web app
 
-* **Out of the box:** the knowledge base loads into the browser (SQLite-WASM with FTS5, plus int8 vectors) and queries are embedded in-browser with transformers.js. Before you load a model, questions are answered with the top evidence passages.
-* **Browser mode (default):** click **Load model**. WebLLM downloads a quantised model once (default: Qwen2.5-1.5B-Instruct, about 1 GB) and runs it on your GPU via WebGPU. This needs Chrome or Edge 113+, or another WebGPU-capable browser.
-* **Local high-power mode:** run a bigger GGUF model locally and point the app at it:
-  ```bash
-  llama-server -m fadi-haddad-3b-Q4_K_M.gguf --port 8080            # llama.cpp (CORS enabled by default)
-  OLLAMA_ORIGINS=* ollama serve                                      # Ollama → URL http://localhost:11434, model e.g. qwen2.5:7b
-  ```
-  Then switch to **Local server** in the sidebar.
-* **Custom fine-tuned weights:** under *Custom fine-tuned weights*, paste the MLC weights URL and choose the base architecture you fine-tuned. The app reuses WebLLM's prebuilt WebGPU kernels for that architecture.
+Open the page and chat. That's all. The page shows only the conversation; **our own fine-tuned model (Fadi Haddad 3B) starts loading automatically** and runs on the visitor's graphics chip via WebGPU (Chrome or Edge on a computer; the first visit downloads ~1.7 GB, then it is cached). Messages typed while it loads are answered as soon as it is ready. Answers are grounded in the in-browser knowledge base and list their sources.
+
+* **Where the model lives:** the `model-weights` branch of this repo (`fadi-v1/`), served by raw.githubusercontent.com. GitHub rejects files over 100 MB, so the 155 MB embedding shard is split in two (`split.json`) and `web/src/llm-worker.js` re-joins it while downloading. Model settings: `web/src/model-config.js`.
+* **Browser format conversion:** `python training/convert_mlc.py <merged_hf_model> <out_dir>` (pure numpy q4f16_1; reproduces the official WebLLM Qwen2.5-3B weights byte-for-byte when run on the base model).
+* **Hidden developer option:** `?server=http://localhost:1234` uses our GGUF model served by LM Studio / llama.cpp instead of WebGPU.
 
 Development: `cd web && npm install && npm run dev`.
 

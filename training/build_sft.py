@@ -189,11 +189,14 @@ def scenario_examples(rng: random.Random) -> list[dict]:
                 for ci in CHECKIN_VARIANTS:
                     checkin = CheckIn(**ci)
                     qs = sc["questions"]
-                    ask = ("Before I adjust anything, I need a few details so I don't confuse a muscle problem with a tendon or joint problem:\n\n" +
+                    intro = ("Before I adjust anything, I need a few details so I don't confuse a muscle problem with a tendon or joint problem:"
+                             if sc["id"] not in ("fatigue_overreaching", "plateau_hypertrophy", "running_vo2")
+                             else "Before I give you a plan, I need a few details:")
+                    ask = (intro + "\n\n" +
                            "\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1)) +
                            "\n\nThe answers change the mechanism, and therefore the plan.")
-                    if checkin.render():
-                        ask += f"\n\n(I can see from your check-in: {checkin.render()}. I'll factor that in.)"
+                    # Never echo the check-in in the questions: v1 learned to invent "(I can see from your training
+                    # log ...)" lines when no check-in existed. The check-in is only used in the final assessment.
                     assessment = sc["assessments"][key]
                     if ci.get("sleep_hours") and ci["sleep_hours"] < 7:
                         assessment += (f"\n\n**Your check-in:** at {ci['sleep_hours']} h of sleep, tissue repair and pain sensitivity are both worse; "
@@ -205,6 +208,27 @@ def scenario_examples(rng: random.Random) -> list[dict]:
                              {"role": "assistant", "content": assessment}]
                     out.append({"messages": msgs, "meta": {"type": "condition_assessment", "scenario": sc["id"], "presentation": key}})
     rng.shuffle(out)
+    return out
+
+
+def rules_examples(con, rng: random.Random) -> list[dict]:
+    """Rules / tactics / sport explanations grounded in the retrieved Wikipedia sections (cite [1], [2])."""
+    out = []
+    for title, cat in con.execute("SELECT title, sport_category FROM sport_rules"):
+        secs = con.execute("SELECT title, text, citation FROM chunks WHERE doc_id LIKE ? ORDER BY id LIMIT 3",
+                           (f"wiki:{title}:%",)).fetchall()
+        secs = [r for r in secs if len(r[1].split()) > 40][:2]
+        if not secs:
+            continue
+        q = rng.choice([f"Explain {title}.", f"What should I know about {title}?", f"Can you explain {title} simply?"])
+        hits = [{"citation": c, "text": t} for _, t, c in secs]
+        sents = split_sentences(secs[0][1])
+        body = " ".join(sents[:4])
+        extra = f"\n\n{' '.join(split_sentences(secs[1][1])[:3])} [2]" if len(secs) > 1 else ""
+        ans = (f"{body} [1]{extra}\n\nIf you tell me your sport, position or level, I can explain how this affects "
+               "your training, tactics or preparation.")
+        out.append({"messages": build_messages(q, hits, assessment=False) + [{"role": "assistant", "content": ans}],
+                    "meta": {"type": "rules", "title": title, "category": cat}})
     return out
 
 
@@ -257,9 +281,10 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
             papers.append(ex_p)
     sc = scenario_examples(rng)
     co = concept_examples()
+    ru = rules_examples(con, rng)
     rf = refusal_examples(rng)
     # upweight the small, high-value behavioural sets
-    allx = ex + mus * 3 + papers + sc * 4 + co * 6 + rf * 4
+    allx = ex + mus * 3 + papers + sc * 4 + co * 6 + rf * 4 + ru * 2
     rng.shuffle(allx)
     n_val = max(1, int(len(allx) * val_frac))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -275,7 +300,7 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
         for x in allx[:n_val]:
             f.write(json.dumps(x, ensure_ascii=False) + "\n")
     stats = {"exercise": len(ex), "muscle_group": len(mus), "literature_qa": len(papers), "condition_assessment": len(sc),
-             "concept": len(co), "refusal": len(rf), "total_after_weighting": len(allx), "train": len(allx) - n_val, "val": n_val}
+             "concept": len(co), "rules": len(ru), "refusal": len(rf), "total_after_weighting": len(allx), "train": len(allx) - n_val, "val": n_val}
     (out_dir / "dataset_stats.json").write_text(json.dumps(stats, indent=1))
     return stats
 

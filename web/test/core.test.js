@@ -94,3 +94,21 @@ test('ftsQuery keeps the letter after "vitamin" (parity with python)', () => {
   assert.equal(ftsQuery('foods high in vitamin D'), '"foods"* OR "high"* OR "vitamin"* OR "d"');
   assert.equal(ftsQuery('a d e'), '');
 });
+
+test('model URL mapping strips resolve/main and ignores other URLs', async () => {
+  const { mapModelUrl } = await import('../src/weights-fetch.js');
+  const m = { virtualUrl: 'https://fadi-model.invalid/fadi-v1' };
+  assert.deepEqual(mapModelUrl('https://fadi-model.invalid/fadi-v1/resolve/main/params_shard_3.bin', m), { file: 'params_shard_3.bin' });
+  assert.deepEqual(mapModelUrl('https://fadi-model.invalid/fadi-v1/mlc-chat-config.json', m), { file: 'mlc-chat-config.json' });
+  assert.equal(mapModelUrl('https://raw.githubusercontent.com/x/y.wasm', m), null);
+});
+
+test('split weight files are re-joined in order into one stream', async () => {
+  const { joinedResponse } = await import('../src/weights-fetch.js');
+  const parts = { 'a.part0': new Uint8Array([1, 2, 3]), 'a.part1': new Uint8Array([4, 5]) };
+  const fakeFetch = async (url) => new Response(parts[url.split('/').pop()]);
+  const split = { bytes: 5, parts: [{ file: 'a.part0' }, { file: 'a.part1' }] };
+  const r = joinedResponse(split, 'https://h/', fakeFetch);
+  assert.equal(r.headers.get('Content-Length'), '5');
+  assert.deepEqual(new Uint8Array(await r.arrayBuffer()), new Uint8Array([1, 2, 3, 4, 5]));
+});

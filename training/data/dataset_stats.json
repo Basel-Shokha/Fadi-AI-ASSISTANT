@@ -4,8 +4,9 @@
  "literature_qa": 11960,
  "condition_assessment": 96,
  "concept": 8,
+ "rules": 158,
  "refusal": 52,
- "total_after_weighting": 14403,
- "train": 13971,
- "val": 432
+ "total_after_weighting": 14719,
+ "train": 14278,
+ "val": 441
 }
