@@ -1,19 +1,19 @@
 {
  "name": "Fadi Haddad AI Assistant knowledge base",
- "build_id": "20261202005529",
- "created": "2026-12-02T00:56:00Z",
+ "build_id": "e39305070f4fb3ec",
+ "created": "2026-12-02T11:27:23Z",
  "database": {
   "name": "fadi_sports_core.db",
   "files": [
    {
     "file": "fadi_sports_core.db.fgz",
-    "bytes": 40511538,
-    "sha256": "8bdb20d3ea3d5c63dede6f0b79eb9b77203d45bcb81c5a0f97b59b9695df095f"
+    "bytes": 63505849,
+    "sha256": "a418a3b81855834209e039e1bedb799f9813547e72e091f93296dab2a6cfd58d"
    }
   ],
-  "bytes": 40511538,
+  "bytes": 63505849,
   "compression": "gzip",
-  "uncompressed_bytes": 125034496
+  "uncompressed_bytes": 245157888
  },
  "vectors": {
   "model": "Xenova/bge-small-en-v1.5",
@@ -23,35 +23,39 @@
   "pooling": "cls",
   "normalize": true,
   "query_prefix": "Represent this sentence for searching relevant passages: ",
-  "count": 58126,
+  "count": 128750,
   "shards": [
    {
     "file": "knowledge_shard_001.bin.fgz",
     "start": 0,
-    "count": 58126,
-    "bytes": 14122867,
-    "sha256": "5718b70ec4935d485c5979cba21ef0c14c016a50a411d92be9f910300778d8a2"
+    "count": 128750,
+    "bytes": 31280604,
+    "sha256": "ca3288f7494c98df75737a610a1ec7fdb69234031ab1f7d859c157f4e162119b"
    }
   ],
   "compression": "gzip"
  },
  "counts": {
-  "documents": 23640,
-  "chunks": 58126,
+  "documents": 54755,
+  "chunks": 128750,
   "exercises": 876,
   "muscle_groups": 17,
-  "papers": 13249,
+  "papers": 31194,
   "sport_rules": 158,
   "matches": 3961,
   "team_season_tables": 922,
-  "team_match_stats": 230
+  "team_match_stats": 230,
+  "foods": 7793,
+  "olympic_results": 18900
  },
  "chunks_by_source": {
-  "europepmc": 43695,
+  "europepmc": 105048,
   "fadi-anatomy-reference": 17,
   "free-exercise-db": 871,
+  "olympics": 1324,
   "openstax-ap2e": 1856,
   "statsbomb": 400,
+  "usda": 7947,
   "wikipedia": 11287
  },
  "max_file_bytes": 94371840

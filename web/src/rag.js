@@ -10,7 +10,9 @@ export const RRF_K = 60;
 export const parentDoc = (docId) => docId.replace(/:(sec)?\d+$/, '');
 
 export function ftsQuery(text) {
-  const words = (text.toLowerCase().match(/[a-z0-9]+/g) || []).filter((w) => !STOPWORDS.has(w) && w.length > 1);
+  const toks = text.toLowerCase().match(/[a-z0-9]+/g) || [];
+  // keep one-letter tokens only where they carry meaning ("vitamin d")
+  const words = toks.filter((w, i) => (!STOPWORDS.has(w) && w.length > 1) || (w.length === 1 && /[a-z]/.test(w) && i > 0 && toks[i - 1] === 'vitamin'));
   const terms = [...new Set(words)].map((w) => (w.length > 3 ? `"${w}"*` : `"${w}"`));
   return terms.slice(0, 24).join(' OR ');
 }

@@ -47,7 +47,7 @@ jobs:
             --papers-per-topic "${{ inputs.papers_per_topic }}" --fulltext "${{ inputs.fulltext }}"
       - name: Build SFT dataset
         if: ${{ inputs.rebuild_sft }}
-        run: python training/build_sft.py
+        run: python training/build_sft.py --max-papers 12000
       - run: python -m pytest -q
       - name: Verify every committed file is below 90 MB
         run: |

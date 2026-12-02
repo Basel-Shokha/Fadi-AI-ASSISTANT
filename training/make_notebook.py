@@ -50,8 +50,8 @@ MLC_CONV_TEMPLATE = "qwen2"                     # "llama-3_1" for Llama 3.2, "qw
 RUN_NAME = "fadi-haddad-3b"
 OUTPUT_DIR = "/kaggle/working/fadi-out"
 MAX_SEQ_LEN = 2048
-EPOCHS = 2
-LR = 2e-4
+EPOCHS = 1               # v1 used 2 epochs at 2e-4 and memorised templates (train loss 0.007)
+LR = 1e-4
 PER_DEVICE_BATCH = 2
 GRAD_ACCUM = 8
 LORA_R, LORA_ALPHA, LORA_DROPOUT = 32, 64, 0.05
@@ -239,10 +239,27 @@ GGUF_Q4 = f"{EXPORT}/{RUN_NAME}-Q4_K_M.gguf"
 # ---------------- export WebLLM / MLC (q4f16_1) ----------------
 # Weights only: the browser reuses WebLLM's prebuilt WebGPU library for MLC_BASE_MODEL_ID (same architecture + quantisation).
 MLC_DIR = f"{EXPORT}/{RUN_NAME}-q4f16_1-MLC"
-!pip install -q --pre -U -f https://mlc.ai/wheels mlc-llm-nightly-cu123 mlc-ai-nightly-cu123
-!mlc_llm convert_weight {MERGED} --quantization q4f16_1 --device cpu -o {MLC_DIR}
-!mlc_llm gen_config {MERGED} --quantization q4f16_1 --conv-template {MLC_CONV_TEMPLATE} --context-window-size 4096 --prefill-chunk-size 1024 -o {MLC_DIR}
-!ls -lh {MLC_DIR} | head -20
+# Wheel names change over time: try CUDA builds, then the CPU build (enough for weight conversion + config).
+import importlib, subprocess, sys
+for pkgs in (["mlc-llm-nightly-cu123", "mlc-ai-nightly-cu123"], ["mlc-llm-nightly-cu122", "mlc-ai-nightly-cu122"],
+             ["mlc-llm-nightly-cpu", "mlc-ai-nightly-cpu"]):
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--pre", "-U", "-f", "https://mlc.ai/wheels", *pkgs],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and subprocess.run([sys.executable, "-c", "import mlc_llm"], capture_output=True).returncode == 0:
+        print("installed", pkgs); break
+    print("failed", pkgs, r.stderr[-500:])
+else:
+    raise RuntimeError("Could not install mlc-llm; see errors above")
+def run(cmd):
+    print("$", " ".join(cmd)); r = subprocess.run(cmd, capture_output=True, text=True)
+    print(r.stdout[-3000:], r.stderr[-3000:])
+    if r.returncode: raise RuntimeError(f"command failed: {cmd[:3]}")
+run([sys.executable, "-m", "mlc_llm", "convert_weight", MERGED, "--quantization", "q4f16_1", "--device", "cpu", "-o", MLC_DIR])
+run([sys.executable, "-m", "mlc_llm", "gen_config", MERGED, "--quantization", "q4f16_1", "--conv-template", MLC_CONV_TEMPLATE,
+     "--context-window-size", "4096", "--prefill-chunk-size", "1024", "-o", MLC_DIR])
+shards = [f for f in os.listdir(MLC_DIR) if f.startswith("params_shard")]
+assert shards and os.path.exists(f"{MLC_DIR}/mlc-chat-config.json"), f"MLC export incomplete: {os.listdir(MLC_DIR)}"
+print(len(shards), "weight shards")
 !cd {EXPORT} && tar -cf {RUN_NAME}-q4f16_1-MLC.tar {RUN_NAME}-q4f16_1-MLC && ls -lh
 """),
     code("""

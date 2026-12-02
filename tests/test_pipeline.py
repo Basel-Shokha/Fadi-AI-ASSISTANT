@@ -305,3 +305,8 @@ def test_compressed_kb_roundtrip(tmp_path, monkeypatch):
     p = load_db_path(tmp_path / "gz", m)
     row = sqlite3.connect(p).execute("SELECT title, citation, kind FROM chunks").fetchone()
     assert row == ("Goblet Squat", "c", "exercise")
+
+
+def test_fts_query_keeps_vitamin_letter():
+    assert fts_query("foods high in vitamin D") == '"foods"* OR "high"* OR "vitamin"* OR "d"'
+    assert fts_query("a d e") == ""

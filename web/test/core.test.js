@@ -89,3 +89,8 @@ test('gunzip passes through already-decoded bytes', async () => {
   const plain = new Uint8Array([83, 81, 76, 105]);
   assert.deepEqual(await gunzip(plain), plain);
 });
+
+test('ftsQuery keeps the letter after "vitamin" (parity with python)', () => {
+  assert.equal(ftsQuery('foods high in vitamin D'), '"foods"* OR "high"* OR "vitamin"* OR "d"');
+  assert.equal(ftsQuery('a d e'), '');
+});

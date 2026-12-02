@@ -45,9 +45,11 @@ An open-source, PhD-level **sports scientist, exercise physiologist, biomechanic
 | Source | Content | Licence |
 |---|---|---|
 | [yuhonas/free-exercise-db](https://github.com/yuhonas/free-exercise-db) | ~870 exercises: muscles, equipment, mechanics, cues, with derived movement pattern, joint actions and programming | Unlicense (public domain) |
-| [Europe PMC REST API](https://europepmc.org/RestfulWebService) | Open-access abstracts across 35 sports-science topics, plus Introduction/Discussion/Conclusion sections from the full text | Per-article OA licence (stored in `papers.license`) |
+| [Europe PMC REST API](https://europepmc.org/RestfulWebService) | Open-access abstracts across 73 sports-science topics (31k papers), plus Introduction/Discussion/Conclusion sections from the full text | Per-article OA licence (stored in `papers.license`) |
 | [OpenStax Anatomy & Physiology 2e](https://openstax.org/details/books/anatomy-and-physiology-2e) (CNXML from GitHub) | Muscle, bone, joint, nervous, cardiovascular, respiratory and metabolism chapters | **CC BY-NC-SA 4.0** (OpenStax, Rice University) |
 | Wikipedia (MediaWiki) | Rules, tactics and history for football, basketball, combat sports, track & field, strength sports and more, plus sports-science reference articles | CC BY-SA 4.0 |
+| [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy | 7,793 foods with full nutrient profiles + 'richest sources' rankings | Public domain |
+| [120 years of Olympic history](https://github.com/rfordatascience/tidytuesday/tree/master/data/2021/2021-07-27) | 271k athlete entries 1896-2016: gold medallists per event, medal tables, athlete body profiles per sport/event | CC0 |
 | [StatsBomb Open Data](https://github.com/statsbomb/open-data) | Results from all open competitions; World Cup 2022 and Euro 2024 event data aggregated into team xG, shots, passing and pressing | StatsBomb open-data user agreement (attribution required) |
 
 > **Note.** The OpenStax A&P book is CC BY-**NC**-SA. If you use this project commercially, drop that stage with `--stages exercises,europepmc,wikipedia,statsbomb`.
@@ -75,7 +77,7 @@ python -m ingest.run_pipeline --no-build                                # fetch 
 python -m database.build_db                                             # rebuild DB/shards from staging
 ```
 
-**Compact storage.** The database (passages stored once per document, metadata normalised) and vectors are gzip-compressed (`.fgz`: a name static servers don't auto-decode); the first visit downloads ~55 MB for 58k passages. **The GitHub size rule is enforced automatically.** Vector shards are cut at 90 MB (`knowledge_shard_001.bin`, `_002`, …). If the SQLite file grows past 90 MB it is split into `fadi_sports_core.db.fgz.part001…`. `manifest.json` lists every file with its SHA-256, and the browser and local runner reassemble the parts transparently.
+**Compact storage.** The database (passages stored once per document, metadata normalised) and vectors are gzip-compressed (`.fgz`: a name static servers don't auto-decode); the first visit downloads ~95 MB for ~129k passages (from ~293 MB uncompressed); `python tools/verify_kb.py --ref <--no-compress build>` proves the compressed files decode byte-identically. **The GitHub size rule is enforced automatically.** Vector shards are cut at 90 MB (`knowledge_shard_001.bin`, `_002`, …). If the SQLite file grows past 90 MB it is split into `fadi_sports_core.db.fgz.part001…`. `manifest.json` lists every file with its SHA-256, and the browser and local runner reassemble the parts transparently.
 
 To archive everything (raw cache, staging, embeddings, multiple GB) as a GitHub Release:
 
@@ -126,7 +128,7 @@ Chat commands: `/checkin` (log soreness, fatigue, sleep, split, goal, injuries; 
 
 1. Build the dataset:
    ```bash
-   python training/build_sft.py      # → training/data/fadi_haddad_sft_part*.jsonl (+ _val.jsonl, dataset_stats.json)
+   python training/build_sft.py --max-papers 12000   # most-cited papers; keeps one Kaggle run under 12 h. → training/data/fadi_haddad_sft_part*.jsonl (+ _val.jsonl, dataset_stats.json)
    ```
    It contains exercise biomechanics breakdowns, muscle-group anatomy, literature-grounded Q&A with `[n]` citations (in the same CONTEXT format the app uses at inference), multi-turn **assess-then-prescribe** dialogues across several check-in states, physiology concept explanations, and strict domain-refusal examples (including refusals mid-conversation).
 2. On Kaggle, create a **Dataset** from `training/data/`.

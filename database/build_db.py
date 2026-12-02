@@ -31,10 +31,13 @@ CREATE TABLE documents (id INTEGER PRIMARY KEY, doc_id TEXT UNIQUE, source TEXT,
   url TEXT, citation TEXT, license TEXT, n_chunks INTEGER);
 -- passages store only a reference to their document; title/citation/url live once in documents
 CREATE TABLE chunk_text (id INTEGER PRIMARY KEY, doc_ref INTEGER NOT NULL, text TEXT);
+CREATE INDEX idx_chunk_doc ON chunk_text(doc_ref);
 CREATE VIEW chunks AS SELECT c.id AS id, d.doc_id AS doc_id, d.source AS source, d.kind AS kind, d.title AS title,
   c.text AS text, d.citation AS citation, d.url AS url FROM chunk_text c JOIN documents d ON d.id = c.doc_ref;
+-- detail=column: no token positions (we never run phrase/NEAR queries) -> ~45% smaller index; top-10 identical to
+-- detail=full on the 50 queries in tools/verify_kb.py (term frequency is capped per column, so ties can differ)
 CREATE VIRTUAL TABLE chunks_fts USING fts5(title, text, content='chunks', content_rowid='id',
-  tokenize='porter unicode61');
+  tokenize='porter unicode61', detail=column);
 CREATE TABLE exercises (id TEXT PRIMARY KEY, name TEXT, category TEXT, level TEXT, force TEXT, mechanic TEXT,
   equipment TEXT, movement_pattern TEXT, joint_actions TEXT, joints TEXT, primary_muscles TEXT,
   secondary_muscles TEXT, instructions TEXT, prescription TEXT, images TEXT);
@@ -53,6 +56,9 @@ CREATE TABLE matches (match_id INTEGER PRIMARY KEY, competition TEXT, season TEX
 CREATE TABLE team_season_tables (competition TEXT, season TEXT, team TEXT, p INTEGER, w INTEGER, d INTEGER, l INTEGER,
   gf INTEGER, ga INTEGER, pts INTEGER);
 CREATE TABLE team_match_stats (match_id INTEGER, competition TEXT, season TEXT, team TEXT, stats TEXT);
+CREATE TABLE foods (fdc_id INTEGER PRIMARY KEY, name TEXT, category TEXT, nutrients TEXT);
+CREATE TABLE olympic_results (games TEXT, year INTEGER, season TEXT, sport TEXT, event TEXT, medal TEXT, athlete TEXT,
+  team TEXT, noc TEXT);
 """
 
 
@@ -72,7 +78,7 @@ def paper_docs() -> list[dict]:
 
 def load_documents() -> list[dict]:
     docs = []
-    for name in ("docs_exercises", "docs_openstax", "docs_wikipedia", "docs_statsbomb"):
+    for name in ("docs_exercises", "docs_openstax", "docs_wikipedia", "docs_statsbomb", "docs_usda", "docs_olympics"):
         docs.extend(read_jsonl(STAGING_DIR / f"{name}.jsonl"))
     docs.extend(paper_docs())
     return docs
@@ -180,11 +186,23 @@ def build(out_dir: Path = DB_OUT_DIR, max_words: int = 180, overlap: int = 30, e
         con.execute("INSERT INTO team_match_stats VALUES (?,?,?,?,?)",
                     (s["match_id"], s["competition"], s["season"], s["team"], j(stats)))
 
+    for f in read_jsonl(STAGING_DIR / "foods.jsonl"):
+        con.execute("INSERT OR IGNORE INTO foods VALUES (?,?,?,?)", (f["fdc_id"], f["name"], f["category"],
+                    j({k: v for k, v in f.items() if k not in ("fdc_id", "name", "category")})))
+    con.executemany("INSERT INTO olympic_results VALUES (?,?,?,?,?,?,?,?,?)",
+                    [(r["games"], r["year"], r["season"], r["sport"], r["event"], r["medal"], r["athlete"], r["team"], r["noc"])
+                     for r in read_jsonl(STAGING_DIR / "olympic_results.jsonl")])
     counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in
               ("documents", "chunks", "exercises", "muscle_groups", "papers", "sport_rules", "matches",
-               "team_season_tables", "team_match_stats")}
+               "team_season_tables", "team_match_stats", "foods", "olympic_results")}
     sources = dict(con.execute("SELECT source, COUNT(*) FROM chunks GROUP BY source").fetchall())
-    build_id = time.strftime("%Y%m%d%H%M%S")
+    # content-derived: identical data -> identical build id -> byte-identical database (verifiable builds)
+    import hashlib
+    h = hashlib.sha256()
+    for r in chunk_rows:
+        h.update(r[3].encode())
+    h.update(json.dumps(counts, sort_keys=True).encode())
+    build_id = h.hexdigest()[:16]
     con.executemany("INSERT INTO meta VALUES (?,?)", [("build_id", build_id), ("counts", j(counts)),
                                                      ("embedding_model", "Xenova/bge-small-en-v1.5")])
     con.commit()

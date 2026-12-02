@@ -15,9 +15,9 @@ import json
 import logging
 import time
 
-from .sources import europepmc, exercises, openstax, statsbomb, wikipedia
+from .sources import europepmc, exercises, olympics, openstax, statsbomb, usda, wikipedia
 
-STAGES = ["exercises", "europepmc", "openstax", "wikipedia", "statsbomb"]
+STAGES = ["exercises", "europepmc", "openstax", "wikipedia", "statsbomb", "usda", "olympics"]
 
 
 def main(argv=None):
@@ -26,6 +26,7 @@ def main(argv=None):
     ap.add_argument("--force", default="", help="comma-separated stages to rebuild from scratch")
     ap.add_argument("--papers-per-topic", type=int, default=150)
     ap.add_argument("--fulltext", type=int, default=300, help="number of OA papers to pull full-text sections for")
+    ap.add_argument("--workers", type=int, default=8, help="parallel full-text downloads")
     ap.add_argument("--statsbomb-events", default="43:106,55:282",
                     help="competition:season pairs to aggregate event data for ('' for none)")
     ap.add_argument("--no-build", action="store_true", help="only fetch, do not build the database")
@@ -42,7 +43,7 @@ def main(argv=None):
             if s == "exercises":
                 report[s] = exercises.run(force=s in force)
             elif s == "europepmc":
-                report[s] = europepmc.run(args.papers_per_topic, args.fulltext, force=s in force)
+                report[s] = europepmc.run(args.papers_per_topic, args.fulltext, force=s in force, workers=args.workers)
             elif s == "openstax":
                 report[s] = openstax.run(force=s in force)
             elif s == "wikipedia":
@@ -50,6 +51,10 @@ def main(argv=None):
             elif s == "statsbomb":
                 ev = [tuple(int(x) for x in p.split(":")) for p in args.statsbomb_events.split(",") if p]
                 report[s] = statsbomb.run(ev, force=s in force)
+            elif s == "usda":
+                report[s] = usda.run(force=s in force)
+            elif s == "olympics":
+                report[s] = olympics.run(force=s in force)
             else:
                 raise SystemExit(f"unknown stage {s}")
         except Exception as e:  # keep going: other sources are independent

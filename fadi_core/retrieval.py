@@ -23,7 +23,10 @@ def parent_doc(doc_id: str) -> str:
 
 
 def fts_query(text: str) -> str:
-    words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS and len(w) > 1]
+    toks = re.findall(r"[a-z0-9]+", text.lower())
+    # keep one-letter tokens only where they carry meaning: "vitamin d", "vitamin b12" is already long enough
+    words = [w for i, w in enumerate(toks)
+             if (w not in STOPWORDS and len(w) > 1) or (len(w) == 1 and w.isalpha() and i and toks[i - 1] == "vitamin")]
     seen, terms = set(), []
     for w in words:
         if w not in seen:
