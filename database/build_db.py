@@ -17,7 +17,7 @@ import numpy as np
 
 from fadi_core import DATA_DIR, DB_OUT_DIR
 from fadi_core.text import Deduper, chunk_text, content_hash
-from fadi_core.vectors import MAX_SHARD_BYTES, quantize, split_file, write_shards
+from fadi_core.vectors import MAX_SHARD_BYTES, gzip_file, quantize, split_file, write_shards
 from ingest.common import STAGING_DIR, read_jsonl
 
 log = logging.getLogger("build_db")
@@ -29,8 +29,10 @@ PRAGMA page_size = 4096;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE documents (id INTEGER PRIMARY KEY, doc_id TEXT UNIQUE, source TEXT, kind TEXT, title TEXT,
   url TEXT, citation TEXT, license TEXT, n_chunks INTEGER);
-CREATE TABLE chunks (id INTEGER PRIMARY KEY, doc_id TEXT, source TEXT, kind TEXT, title TEXT, text TEXT,
-  citation TEXT, url TEXT, hash TEXT);
+-- passages store only a reference to their document; title/citation/url live once in documents
+CREATE TABLE chunk_text (id INTEGER PRIMARY KEY, doc_ref INTEGER NOT NULL, text TEXT);
+CREATE VIEW chunks AS SELECT c.id AS id, d.doc_id AS doc_id, d.source AS source, d.kind AS kind, d.title AS title,
+  c.text AS text, d.citation AS citation, d.url AS url FROM chunk_text c JOIN documents d ON d.id = c.doc_ref;
 CREATE VIRTUAL TABLE chunks_fts USING fts5(title, text, content='chunks', content_rowid='id',
   tokenize='porter unicode61');
 CREATE TABLE exercises (id TEXT PRIMARY KEY, name TEXT, category TEXT, level TEXT, force TEXT, mechanic TEXT,
@@ -43,8 +45,7 @@ CREATE VIRTUAL TABLE exercises_fts USING fts5(name, primary_muscles, secondary_m
 CREATE TABLE muscle_groups (name TEXT PRIMARY KEY, muscles TEXT, actions TEXT, joints TEXT, nerve TEXT, notes TEXT,
   exercise_count INTEGER);
 CREATE TABLE papers (paper_id TEXT PRIMARY KEY, pmid TEXT, pmcid TEXT, doi TEXT, title TEXT, authors TEXT, year TEXT,
-  journal TEXT, cited_by INTEGER, license TEXT, topic TEXT, keywords TEXT, url TEXT, citation TEXT, has_fulltext INTEGER,
-  abstract TEXT);
+  journal TEXT, cited_by INTEGER, license TEXT, topic TEXT, keywords TEXT, url TEXT, citation TEXT, has_fulltext INTEGER);
 CREATE INDEX idx_papers_topic ON papers(topic);
 CREATE TABLE sport_rules (title TEXT, sport_category TEXT, url TEXT, summary TEXT, sections INTEGER);
 CREATE TABLE matches (match_id INTEGER PRIMARY KEY, competition TEXT, season TEXT, date TEXT, stage TEXT, home TEXT,
@@ -105,7 +106,7 @@ def embed_cached(texts: list[str], hashes: list[str], batch: int = 64) -> np.nda
 
 
 def build(out_dir: Path = DB_OUT_DIR, max_words: int = 180, overlap: int = 30, embed: bool = True,
-          max_shard_bytes: int = MAX_SHARD_BYTES) -> dict:
+          max_shard_bytes: int = MAX_SHARD_BYTES, compress: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     db_path = out_dir / DB_NAME
     tmp = out_dir / (DB_NAME + ".tmp")
@@ -125,19 +126,21 @@ def build(out_dir: Path = DB_OUT_DIR, max_words: int = 180, overlap: int = 30, e
             continue
         seen_ids.add(d["doc_id"])
         pieces = [d["text"]] if d.get("kind") == "exercise" else chunk_text(d["text"], max_words, overlap)
-        kept = 0
+        kept_text = []
         for c in pieces:
             if len(c.split()) < 12 or chunk_dedup.is_duplicate(c):
                 n_dup_chunks += 1
                 continue
-            chunk_rows.append((d["doc_id"], d["source"], d.get("kind"), d["title"], c, d.get("citation"), d.get("url"),
-                               content_hash(d["title"] + "\n" + c)))
-            kept += 1
-        con.execute("INSERT INTO documents(doc_id,source,kind,title,url,citation,license,n_chunks) VALUES (?,?,?,?,?,?,?,?)",
-                    (d["doc_id"], d["source"], d.get("kind"), d["title"], d.get("url"), d.get("citation"),
-                     d.get("license"), kept))
-    con.executemany("INSERT INTO chunks(doc_id,source,kind,title,text,citation,url,hash) VALUES (?,?,?,?,?,?,?,?)",
-                    chunk_rows)
+            kept_text.append(c)
+        doc_ref = con.execute(
+            "INSERT INTO documents(doc_id,source,kind,title,url,citation,license,n_chunks) VALUES (?,?,?,?,?,?,?,?)",
+            (d["doc_id"], d["source"], d.get("kind"), d["title"], d.get("url"), d.get("citation"),
+             d.get("license"), len(kept_text))).lastrowid
+        for c in kept_text:
+            # (doc_ref, title, text, hash); chunk ids are assigned in this order (1..N) == vector row order
+            chunk_rows.append((doc_ref, d["title"], c, content_hash(d["title"] + "\n" + c)))
+    con.executemany("INSERT INTO chunk_text(id, doc_ref, text) VALUES (?,?,?)",
+                    [(i, r[0], r[2]) for i, r in enumerate(chunk_rows, 1)])
     con.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
     log.info("documents: %d loaded, %d duplicates removed; chunks: %d kept, %d dropped (dup/short)",
              len(docs), n_dup_docs, len(chunk_rows), n_dup_chunks)
@@ -158,10 +161,10 @@ def build(out_dir: Path = DB_OUT_DIR, max_words: int = 180, overlap: int = 30, e
                     (g["name"], g["muscles"], g["actions"], g["joints"], g["nerve"], g["notes"], g["exercise_count"]))
     ft = {r["paper_id"] for r in read_jsonl(STAGING_DIR / "paper_sections.jsonl") if r["sections"]}
     for p in read_jsonl(STAGING_DIR / "papers.jsonl"):
-        con.execute("INSERT OR IGNORE INTO papers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT OR IGNORE INTO papers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (p["paper_id"], p.get("pmid"), p.get("pmcid"), p.get("doi"), p["title"], p.get("authors"),
                      p.get("year"), p.get("journal"), p.get("cited_by"), p.get("license"), p["topic"],
-                     ", ".join(k for k in (p.get("keywords") or []) if k), p["url"], p["citation"], int(p["paper_id"] in ft), p["abstract"]))
+                     ", ".join(k for k in (p.get("keywords") or []) if k), p["url"], p["citation"], int(p["paper_id"] in ft)))
     for r in read_jsonl(STAGING_DIR / "sport_rules.jsonl"):
         con.execute("INSERT INTO sport_rules VALUES (?,?,?,?,?)",
                     (r["title"], r["sport_category"], r["url"], r["summary"], r["sections"]))
@@ -197,19 +200,24 @@ def build(out_dir: Path = DB_OUT_DIR, max_words: int = 180, overlap: int = 30, e
     # ---- vectors ----
     shards = []
     if embed:
-        texts = [f"{r[3]}\n{r[4]}" for r in chunk_rows]
-        vecs = embed_cached(texts, [r[7] for r in chunk_rows])
-        shards = write_shards(quantize(vecs), out_dir, max_shard_bytes)
+        texts = [f"{r[1]}\n{r[2]}" for r in chunk_rows]
+        vecs = embed_cached(texts, [r[3] for r in chunk_rows])
+        shards = write_shards(quantize(vecs), out_dir, max_shard_bytes, compress=compress)
 
-    db_files = split_file(db_path, max_shard_bytes)
+    raw_db_bytes = db_path.stat().st_size
+    for old in out_dir.glob(DB_NAME + ".*gz*"):
+        old.unlink()
+    db_files = split_file(gzip_file(db_path) if compress else db_path, max_shard_bytes)
     manifest = {
         "name": "Fadi Haddad AI Assistant knowledge base", "build_id": build_id,
         "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "database": {"name": DB_NAME, "files": db_files, "bytes": sum(f["bytes"] for f in db_files)},
+        "database": {"name": DB_NAME, "files": db_files, "bytes": sum(f["bytes"] for f in db_files),
+                     "compression": "gzip" if compress else None, "uncompressed_bytes": raw_db_bytes},
         "vectors": {"model": "Xenova/bge-small-en-v1.5", "dim": 384, "dtype": "int8", "scale": 127,
                     "pooling": "cls", "normalize": True,
                     "query_prefix": "Represent this sentence for searching relevant passages: ",
-                    "count": len(chunk_rows) if embed else 0, "shards": shards},
+                    "count": len(chunk_rows) if embed else 0, "shards": shards,
+                    "compression": "gzip" if compress else None},
         "counts": counts, "chunks_by_source": sources,
         "max_file_bytes": max_shard_bytes,
     }
@@ -224,11 +232,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, default=DB_OUT_DIR)
     ap.add_argument("--no-embed", action="store_true")
+    ap.add_argument("--no-compress", action="store_true", help="write raw .db/.bin instead of gzip")
     ap.add_argument("--max-words", type=int, default=180)
     ap.add_argument("--overlap", type=int, default=30)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    build(args.out, args.max_words, args.overlap, embed=not args.no_embed)
+    build(args.out, args.max_words, args.overlap, embed=not args.no_embed, compress=not args.no_compress)
 
 
 if __name__ == "__main__":

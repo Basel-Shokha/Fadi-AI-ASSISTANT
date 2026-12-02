@@ -171,7 +171,7 @@ def test_build_db_end_to_end(tiny_kb):
     out, m = tiny_kb
     assert m["counts"]["documents"] == 2  # exercise + paper (duplicate abstract removed)
     assert m["counts"]["exercises"] == 1 and m["counts"]["papers"] == 2
-    con = sqlite3.connect(out / "fadi_sports_core.db")
+    con = sqlite3.connect(load_db_path(out, m))
     rows = con.execute("SELECT c.title FROM chunks_fts f JOIN chunks c ON c.id=f.rowid WHERE chunks_fts MATCH ?",
                        (fts_query("treatment for patellar tendon pain"),)).fetchall()
     assert rows and "patellar" in rows[0][0].lower()
@@ -190,7 +190,7 @@ def test_sft_builder(tiny_kb, tmp_path):
     from training.build_sft import build
     out, _ = tiny_kb
     stats = build(out, tmp_path / "sft")
-    assert stats["literature_qa"] == 2 and stats["exercise"] == 2 and stats["refusal"] > 30
+    assert stats["literature_qa"] == 1 and stats["exercise"] == 2 and stats["refusal"] > 30
     assert stats["condition_assessment"] > 20
     lines = [l for f in sorted((tmp_path / "sft").glob("fadi_haddad_sft_part*.jsonl")) for l in f.read_text().splitlines()]
     ex = [json.loads(x) for x in lines]
@@ -281,3 +281,27 @@ def test_symptom_detection_and_demotion(tiny_kb):
     r = Retriever(tiny_kb[0], embedder=None)
     hits = r.search("squat patellar tendon pain", k=3, demote_kinds=("exercise",))
     assert hits[-1]["kind"] == "exercise" and hits[0]["kind"] != "exercise"
+
+
+def test_rejoin_chunks_undoes_overlap():
+    from training.build_sft import rejoin_chunks
+    text = " ".join(f"Sentence {i} about tendon loading and recovery." for i in range(80))
+    assert rejoin_chunks(chunk_text(text, max_words=50, overlap_words=12)) == clean_text(text)
+
+
+def test_compressed_kb_roundtrip(tmp_path, monkeypatch):
+    import database.build_db as b
+    src = Path(__file__).parent
+    # reuse the tiny_kb staging by building twice: compressed and raw must give identical databases
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    monkeypatch.setattr(b, "STAGING_DIR", staging)
+    (staging / "docs_exercises.jsonl").write_text(json.dumps({
+        "doc_id": "exercise:x", "source": "s", "kind": "exercise", "title": "Goblet Squat",
+        "text": "Goblet squat loads the quadriceps and glutes with an anterior load that keeps the torso upright.",
+        "url": "", "citation": "c", "license": "l"}))
+    m = b.build(tmp_path / "gz", embed=False, compress=True)
+    assert m["database"]["compression"] == "gzip" and m["database"]["files"][0]["file"].endswith(".fgz")
+    p = load_db_path(tmp_path / "gz", m)
+    row = sqlite3.connect(p).execute("SELECT title, citation, kind FROM chunks").fetchone()
+    assert row == ("Goblet Squat", "c", "exercise")

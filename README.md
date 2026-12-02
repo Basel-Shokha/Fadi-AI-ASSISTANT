@@ -75,7 +75,7 @@ python -m ingest.run_pipeline --no-build                                # fetch 
 python -m database.build_db                                             # rebuild DB/shards from staging
 ```
 
-**The GitHub size rule is enforced automatically.** Vector shards are cut at 90 MB (`knowledge_shard_001.bin`, `_002`, …). If the SQLite file grows past 90 MB it is split into `fadi_sports_core.db.part001…`. `manifest.json` lists every file with its SHA-256, and the browser and local runner reassemble the parts transparently.
+**Compact storage.** The database (passages stored once per document, metadata normalised) and vectors are gzip-compressed (`.fgz`: a name static servers don't auto-decode); the first visit downloads ~55 MB for 58k passages. **The GitHub size rule is enforced automatically.** Vector shards are cut at 90 MB (`knowledge_shard_001.bin`, `_002`, …). If the SQLite file grows past 90 MB it is split into `fadi_sports_core.db.fgz.part001…`. `manifest.json` lists every file with its SHA-256, and the browser and local runner reassemble the parts transparently.
 
 To archive everything (raw cache, staging, embeddings, multiple GB) as a GitHub Release:
 

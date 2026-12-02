@@ -98,6 +98,18 @@ def _abstract_parts(abstract: str) -> dict:
     return parts
 
 
+def rejoin_chunks(chunks: list[str]) -> str:
+    """Undo overlapping chunking: drop the leading words of each chunk that repeat the end of the previous one."""
+    if not chunks:
+        return ""
+    words = chunks[0].split()
+    for c in chunks[1:]:
+        cw = c.split()
+        k = next((n for n in range(min(len(cw), len(words), 60), 0, -1) if words[-n:] == cw[:n]), 0)
+        words += cw[k:]
+    return " ".join(words)
+
+
 def paper_example(p: dict, rng: random.Random) -> dict | None:
     abstract = p["abstract"]
     if len(abstract.split()) < 80:
@@ -232,9 +244,15 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
             "AND e.mechanic='compound' AND e.category IN ('strength','powerlifting') ORDER BY e.level LIMIT 8", (g["name"],))]
         mus.extend(muscle_examples(g, top))
     papers = []
-    rows = con.execute("SELECT paper_id, title, citation, topic, abstract FROM papers ORDER BY cited_by DESC").fetchall()
+    rows = con.execute("SELECT paper_id, title, citation, topic FROM papers ORDER BY cited_by DESC").fetchall()
     for r in rows[: max_papers or len(rows)]:
-        ex_p = paper_example(dict(r), rng)
+        text = rejoin_chunks([t for (t,) in con.execute(
+            "SELECT text FROM chunks WHERE doc_id=? ORDER BY id", (f"paper:{r['paper_id']}",))])
+        if not text:
+            continue
+        title = r["title"]
+        abstract = text[len(title) + 2:] if text.startswith(title) else text
+        ex_p = paper_example({**dict(r), "abstract": abstract}, rng)
         if ex_p:
             papers.append(ex_p)
     sc = scenario_examples(rng)

@@ -1,6 +1,7 @@
 // Loads the knowledge base (SQLite FTS5 DB + sharded int8 vectors) into the browser.
 // Files are cached with the Cache API keyed by build_id, so the second visit is instant and offline.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
+import { gunzip } from './kb-gzip.js';
 
 const CACHE_PREFIX = 'fadi-kb-';
 
@@ -64,14 +65,18 @@ export async function loadKnowledgeBase(baseUrl, onProgress = () => {}) {
     sqlite3InitModule({ print: () => {}, printErr: console.warn }),
   ]);
 
-  const bytes = concat(dbParts);
+  let bytes = concat(dbParts);
+  if (manifest.database.compression === 'gzip') bytes = await gunzip(bytes);
   const p = sqlite3.wasm.allocFromTypedArray(bytes);
   const db = new sqlite3.oo1.DB();
   const rc = sqlite3.capi.sqlite3_deserialize(db.pointer, 'main', p, bytes.length, bytes.length,
     sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_READONLY);
   if (rc) throw new Error(`sqlite3_deserialize failed: ${rc}`);
 
-  const vb = concat(vecParts);
+  const vecPlain = manifest.vectors.compression === 'gzip'
+    ? await Promise.all(vecParts.map((b, i) => gunzip(b)))
+    : vecParts;
+  const vb = concat(vecPlain);
   const vectors = new Int8Array(vb.buffer, vb.byteOffset, vb.byteLength);
   return { db, vectors, dim: manifest.vectors.dim, manifest };
 }

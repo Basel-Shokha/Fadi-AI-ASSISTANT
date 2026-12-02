@@ -76,3 +76,16 @@ test('assessment mode trigger matches python fixtures', async () => {
   assert.equal(needsAssessment(persona, 'My knees hurt', [{ role: 'user', content: 'x' }]), false);
   assert.match(buildMessages(persona, 'My knees hurt after squats', [])[0].content, /ASSESSMENT MODE/);
 });
+
+test('gunzip decodes python gzip output', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { gunzip } = await import('../src/kb-gzip.js');
+  const data = new TextEncoder().encode('Fadi '.repeat(1000));
+  assert.deepEqual(await gunzip(gzipSync(data)), data);
+});
+
+test('gunzip passes through already-decoded bytes', async () => {
+  const { gunzip } = await import('../src/kb-gzip.js');
+  const plain = new Uint8Array([83, 81, 76, 105]);
+  assert.deepEqual(await gunzip(plain), plain);
+});

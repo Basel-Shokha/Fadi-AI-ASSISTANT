@@ -1,27 +1,19 @@
 {
  "name": "Fadi Haddad AI Assistant knowledge base",
- "build_id": "20261201234212",
- "created": "2026-12-02T00:03:51Z",
+ "build_id": "20261202005529",
+ "created": "2026-12-02T00:56:00Z",
  "database": {
   "name": "fadi_sports_core.db",
   "files": [
    {
-    "file": "fadi_sports_core.db.part001",
-    "bytes": 94371840,
-    "sha256": "1a3c268b63b9fba6e9d79c1451fc1a62b7a4e480dfc5c7016d50670e16032b24"
-   },
-   {
-    "file": "fadi_sports_core.db.part002",
-    "bytes": 94371840,
-    "sha256": "89c1c0b87accb78bbc2914cce243273324fb2e7cb28331c5023ee57a7ac8f7e7"
-   },
-   {
-    "file": "fadi_sports_core.db.part003",
-    "bytes": 10862592,
-    "sha256": "2b63c614bb0f661d5e5cfd415db321361ae2e241b41d09ecce876593106faca1"
+    "file": "fadi_sports_core.db.fgz",
+    "bytes": 40511538,
+    "sha256": "8bdb20d3ea3d5c63dede6f0b79eb9b77203d45bcb81c5a0f97b59b9695df095f"
    }
   ],
-  "bytes": 199606272
+  "bytes": 40511538,
+  "compression": "gzip",
+  "uncompressed_bytes": 125034496
  },
  "vectors": {
   "model": "Xenova/bge-small-en-v1.5",
@@ -34,13 +26,14 @@
   "count": 58126,
   "shards": [
    {
-    "file": "knowledge_shard_001.bin",
+    "file": "knowledge_shard_001.bin.fgz",
     "start": 0,
     "count": 58126,
-    "bytes": 22320384,
-    "sha256": "610b85931517ffc2df1240ca8f9babaed0c0b8598c252ee623ff10789362d976"
+    "bytes": 14122867,
+    "sha256": "5718b70ec4935d485c5979cba21ef0c14c016a50a411d92be9f910300778d8a2"
    }
-  ]
+  ],
+  "compression": "gzip"
  },
  "counts": {
   "documents": 23640,
