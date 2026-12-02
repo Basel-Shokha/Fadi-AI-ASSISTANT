@@ -1,123 +1,328 @@
 {
- "file": "fadi-v1-q4km.gguf",
- "bytes": 1929902624,
- "sha256": "877bdf037fbd8ceb65c1f3cf76301acfeb5a68319d6222f392246bb7847fe0e9",
- "parts": [
+ "format": "gguf-split",
+ "bytes": 1929906272,
+ "files": [
   {
-   "file": "fadi-v1-q4km.gguf.part000",
-   "bytes": 67108864
+   "file": "fadi-v1-00001-of-00031.gguf",
+   "bytes": 5939712,
+   "parts": [
+    {
+     "file": "fadi-v1-00001-of-00031.gguf",
+     "bytes": 5939712
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part001",
-   "bytes": 67108864
+   "file": "fadi-v1-00002-of-00031.gguf",
+   "bytes": 255252672,
+   "parts": [
+    {
+     "file": "fadi-v1-00002-of-00031.gguf.part0",
+     "bytes": 67108864
+    },
+    {
+     "file": "fadi-v1-00002-of-00031.gguf.part1",
+     "bytes": 67108864
+    },
+    {
+     "file": "fadi-v1-00002-of-00031.gguf.part2",
+     "bytes": 67108864
+    },
+    {
+     "file": "fadi-v1-00002-of-00031.gguf.part3",
+     "bytes": 53926080
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part002",
-   "bytes": 67108864
+   "file": "fadi-v1-00003-of-00031.gguf",
+   "bytes": 54789344,
+   "parts": [
+    {
+     "file": "fadi-v1-00003-of-00031.gguf",
+     "bytes": 54789344
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part003",
-   "bytes": 67108864
+   "file": "fadi-v1-00004-of-00031.gguf",
+   "bytes": 49326880,
+   "parts": [
+    {
+     "file": "fadi-v1-00004-of-00031.gguf",
+     "bytes": 49326880
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part004",
-   "bytes": 67108864
+   "file": "fadi-v1-00005-of-00031.gguf",
+   "bytes": 49326880,
+   "parts": [
+    {
+     "file": "fadi-v1-00005-of-00031.gguf",
+     "bytes": 49326880
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part005",
-   "bytes": 67108864
+   "file": "fadi-v1-00006-of-00031.gguf",
+   "bytes": 61872992,
+   "parts": [
+    {
+     "file": "fadi-v1-00006-of-00031.gguf",
+     "bytes": 61872992
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part006",
-   "bytes": 67108864
+   "file": "fadi-v1-00007-of-00031.gguf",
+   "bytes": 56068992,
+   "parts": [
+    {
+     "file": "fadi-v1-00007-of-00031.gguf",
+     "bytes": 56068992
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part007",
-   "bytes": 67108864
+   "file": "fadi-v1-00008-of-00031.gguf",
+   "bytes": 62312448,
+   "parts": [
+    {
+     "file": "fadi-v1-00008-of-00031.gguf",
+     "bytes": 62312448
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part008",
-   "bytes": 67108864
+   "file": "fadi-v1-00009-of-00031.gguf",
+   "bytes": 61083776,
+   "parts": [
+    {
+     "file": "fadi-v1-00009-of-00031.gguf",
+     "bytes": 61083776
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part009",
-   "bytes": 67108864
+   "file": "fadi-v1-00010-of-00031.gguf",
+   "bytes": 62016384,
+   "parts": [
+    {
+     "file": "fadi-v1-00010-of-00031.gguf",
+     "bytes": 62016384
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part010",
-   "bytes": 67108864
+   "file": "fadi-v1-00011-of-00031.gguf",
+   "bytes": 61388064,
+   "parts": [
+    {
+     "file": "fadi-v1-00011-of-00031.gguf",
+     "bytes": 61388064
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part011",
-   "bytes": 67108864
+   "file": "fadi-v1-00012-of-00031.gguf",
+   "bytes": 62008160,
+   "parts": [
+    {
+     "file": "fadi-v1-00012-of-00031.gguf",
+     "bytes": 62008160
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part012",
-   "bytes": 67108864
+   "file": "fadi-v1-00013-of-00031.gguf",
+   "bytes": 56069024,
+   "parts": [
+    {
+     "file": "fadi-v1-00013-of-00031.gguf",
+     "bytes": 56069024
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part013",
-   "bytes": 67108864
+   "file": "fadi-v1-00014-of-00031.gguf",
+   "bytes": 61523232,
+   "parts": [
+    {
+     "file": "fadi-v1-00014-of-00031.gguf",
+     "bytes": 61523232
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part014",
-   "bytes": 67108864
+   "file": "fadi-v1-00015-of-00031.gguf",
+   "bytes": 61872992,
+   "parts": [
+    {
+     "file": "fadi-v1-00015-of-00031.gguf",
+     "bytes": 61872992
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part015",
-   "bytes": 67108864
+   "file": "fadi-v1-00016-of-00031.gguf",
+   "bytes": 56069024,
+   "parts": [
+    {
+     "file": "fadi-v1-00016-of-00031.gguf",
+     "bytes": 56069024
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part016",
-   "bytes": 67108864
+   "file": "fadi-v1-00017-of-00031.gguf",
+   "bytes": 62312448,
+   "parts": [
+    {
+     "file": "fadi-v1-00017-of-00031.gguf",
+     "bytes": 62312448
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part017",
-   "bytes": 67108864
+   "file": "fadi-v1-00018-of-00031.gguf",
+   "bytes": 61083776,
+   "parts": [
+    {
+     "file": "fadi-v1-00018-of-00031.gguf",
+     "bytes": 61083776
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part018",
-   "bytes": 67108864
+   "file": "fadi-v1-00019-of-00031.gguf",
+   "bytes": 62016416,
+   "parts": [
+    {
+     "file": "fadi-v1-00019-of-00031.gguf",
+     "bytes": 62016416
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part019",
-   "bytes": 67108864
+   "file": "fadi-v1-00020-of-00031.gguf",
+   "bytes": 61388064,
+   "parts": [
+    {
+     "file": "fadi-v1-00020-of-00031.gguf",
+     "bytes": 61388064
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part020",
-   "bytes": 67108864
+   "file": "fadi-v1-00021-of-00031.gguf",
+   "bytes": 62008160,
+   "parts": [
+    {
+     "file": "fadi-v1-00021-of-00031.gguf",
+     "bytes": 62008160
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part021",
-   "bytes": 67108864
+   "file": "fadi-v1-00022-of-00031.gguf",
+   "bytes": 56069024,
+   "parts": [
+    {
+     "file": "fadi-v1-00022-of-00031.gguf",
+     "bytes": 56069024
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part022",
-   "bytes": 67108864
+   "file": "fadi-v1-00023-of-00031.gguf",
+   "bytes": 61523232,
+   "parts": [
+    {
+     "file": "fadi-v1-00023-of-00031.gguf",
+     "bytes": 61523232
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part023",
-   "bytes": 67108864
+   "file": "fadi-v1-00024-of-00031.gguf",
+   "bytes": 61872992,
+   "parts": [
+    {
+     "file": "fadi-v1-00024-of-00031.gguf",
+     "bytes": 61872992
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part024",
-   "bytes": 67108864
+   "file": "fadi-v1-00025-of-00031.gguf",
+   "bytes": 56069024,
+   "parts": [
+    {
+     "file": "fadi-v1-00025-of-00031.gguf",
+     "bytes": 56069024
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part025",
-   "bytes": 67108864
+   "file": "fadi-v1-00026-of-00031.gguf",
+   "bytes": 62312448,
+   "parts": [
+    {
+     "file": "fadi-v1-00026-of-00031.gguf",
+     "bytes": 62312448
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part026",
-   "bytes": 67108864
+   "file": "fadi-v1-00027-of-00031.gguf",
+   "bytes": 54485056,
+   "parts": [
+    {
+     "file": "fadi-v1-00027-of-00031.gguf",
+     "bytes": 54485056
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part027",
-   "bytes": 67108864
+   "file": "fadi-v1-00028-of-00031.gguf",
+   "bytes": 49326880,
+   "parts": [
+    {
+     "file": "fadi-v1-00028-of-00031.gguf",
+     "bytes": 49326880
+    }
+   ]
   },
   {
-   "file": "fadi-v1-q4km.gguf.part028",
-   "bytes": 50854432
+   "file": "fadi-v1-00029-of-00031.gguf",
+   "bytes": 49326880,
+   "parts": [
+    {
+     "file": "fadi-v1-00029-of-00031.gguf",
+     "bytes": 49326880
+    }
+   ]
+  },
+  {
+   "file": "fadi-v1-00030-of-00031.gguf",
+   "bytes": 49326880,
+   "parts": [
+    {
+     "file": "fadi-v1-00030-of-00031.gguf",
+     "bytes": 49326880
+    }
+   ]
+  },
+  {
+   "file": "fadi-v1-00031-of-00031.gguf",
+   "bytes": 43864416,
+   "parts": [
+    {
+     "file": "fadi-v1-00031-of-00031.gguf",
+     "bytes": 43864416
+    }
+   ]
   }
  ]
 }
