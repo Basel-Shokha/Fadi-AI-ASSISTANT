@@ -4,6 +4,7 @@
 import { Wllama } from '@wllama/wllama';
 import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url';
 import { MODEL } from './model-config.js';
+import { chooseGpuLayers, probeGpu } from './gpu-probe.js';
 
 async function streamTo(url, writable, onBytes) {
   for (let attempt = 0; ; attempt++) {
@@ -60,20 +61,58 @@ export async function downloadModel(onProgress) {
   return files;
 }
 
+const FAIL_KEY = 'fadi-gpu-failed';
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+
+export function threadCount(hwc = navigator.hardwareConcurrency || 4) {
+  // llama.cpp is fastest with roughly the physical cores; hyper-threads / E-cores slow it down and make the PC sluggish.
+  return Math.max(2, Math.min(8, Math.floor(hwc / 2)));
+}
+
 export class CpuLLM {
-  constructor() { this.wllama = null; this.ctrl = null; }
+  constructor() { this.wllama = null; this.ctrl = null; this.stats = null; this.engine = 'cpu'; }
+
+  async _load(files, gpuLayers, threads) {
+    this.wllama = new Wllama({ default: wasmUrl }, { suppressNativeLog: true });
+    await this.wllama.loadModel(files, {
+      n_ctx: 4096,
+      n_batch: 512,
+      n_parallel: 1,          // one slot: every request reuses the cached system prompt
+      n_gpu_layers: gpuLayers,
+      n_threads: self.crossOriginIsolated ? threads : 1,
+    });
+  }
 
   async load(onProgress) {
     const files = await downloadModel((f) => onProgress({ phase: 'download', progress: f }));
     onProgress({ phase: 'start', progress: 1 });
-    this.wllama = new Wllama({ default: wasmUrl }, { suppressNativeLog: true });
-    const threads = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
-    await this.wllama.loadModel(files, {
-      n_ctx: 4096,
-      n_batch: 512,
-      n_gpu_layers: 0, // CPU only: keeps the graphics card (and the display) free
-      n_threads: self.crossOriginIsolated ? threads : 1,
-    });
+    const params = new URLSearchParams(location.search);
+    const override = params.has('gpu_layers') ? parseInt(params.get('gpu_layers'), 10) : null;
+    const threads = params.has('threads') ? Math.max(1, parseInt(params.get('threads'), 10) || 1) : threadCount();
+    const forceCpu = params.get('engine') === 'cpu';
+    const adapter = forceCpu ? null : await probeGpu();
+    let gpuLayers = forceCpu ? 0 : chooseGpuLayers(adapter, MODEL.nLayers, { overrideLayers: override, failedBefore: lsGet(FAIL_KEY) === '1' && override === null });
+    try {
+      await this._load(files, gpuLayers, threads);
+    } catch (e) {
+      if (gpuLayers === 0) throw e;
+      console.warn('GPU offload failed, continuing on the CPU only', e);
+      lsSet(FAIL_KEY, '1');
+      try { await this.wllama.exit(); } catch { /* already gone */ }
+      gpuLayers = 0;
+      await this._load(files, 0, threads);
+    }
+    this.engine = gpuLayers ? `hybrid (${gpuLayers} GPU layers)` : 'cpu';
+    window.__fadiEngine = { engine: this.engine, threads, adapter, crossOriginIsolated: self.crossOriginIsolated };
+  }
+
+  /** Process the fixed system prompt once in the background so the first question starts faster. */
+  async warmUp(systemPrompt) {
+    try {
+      await this.wllama.createChatCompletion({ messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: 'hi' }],
+        max_tokens: 1, cache_prompt: true });
+    } catch (e) { console.warn('warm-up skipped', e); }
   }
 
   async *chat(messages, opts = {}) {
@@ -88,8 +127,15 @@ export class CpuLLM {
       temperature: opts.temperature ?? 0.3,
       top_p: 0.9,
       abortSignal: this.ctrl.signal,
+      cache_prompt: true,
+      return_progress: true,
       stream: true,
       onData: (chunk) => {
+        if (chunk?.prompt_progress && opts.onProgress) {
+          const p = chunk.prompt_progress;
+          opts.onProgress(p.total ? (p.processed + (p.cache || 0)) / p.total : 0);
+        }
+        if (chunk?.timings) this.stats = chunk.timings;
         const d = chunk?.choices?.[0]?.delta?.content;
         if (d) { queue.push(d); wake?.(); }
       },

@@ -323,3 +323,25 @@ def test_mlc_q4_quantize_matches_spec():
     nib = [(int(q[0, 0]) >> (4 * j)) & 0xF for j in range(8)]
     assert nib[0] == 14 and nib[1] == 0 and nib[3] == 7  # +max -> 14, -max -> 0, zero -> 7
     assert all(((int(v) >> (4 * j)) & 0xF) == 7 for v in q[1] for j in range(8))  # all-zero group decodes to 0
+
+
+def test_multi_question_and_pasted_greeting_parity():
+    from fadi_core.persona import is_multi_question, load_persona, needs_assessment, strip_pasted_greeting
+    for c in json.loads((FIXTURES / "multi_cases.json").read_text()):
+        assert is_multi_question(c["text"]) is c["multi"], c["text"]
+    msg = "1. Which muscles does the RDL work?\n2. My knee hurts below the kneecap, what now?"
+    assert not needs_assessment(msg, [])
+    assert "SEVERAL QUESTIONS" in build_messages(msg, [])[0]["content"]
+    assert "ASSESSMENT MODE" not in build_messages(msg, [])[0]["content"]
+    g = load_persona()["greeting"]
+    assert strip_pasted_greeting(f"FH\n{g}\n{msg}") == msg
+    assert strip_pasted_greeting("hello coach") == "hello coach"
+
+
+def test_system_prompt_rules_present():
+    from fadi_core.persona import load_persona
+    p = load_persona()
+    sp = p["system_prompt"]
+    assert "Never describe the user as Fadi" in sp and "don't have reliable information" in sp
+    assert "never ask again for something they already said" in sp
+    assert "ONLY 2-3" in p["assessment_instruction"]

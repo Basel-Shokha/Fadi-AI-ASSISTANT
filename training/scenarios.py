@@ -388,3 +388,32 @@ REFUSAL_VARIANTS = [
     "I can't help with that one. As the Fadi Haddad AI Assistant I'm dedicated exclusively to sports, training, anatomy and human performance. "
     "Tell me about your goals or how training is going and we'll dig in.",
 ]
+
+
+# One immediate, safe load change per scenario while details are still missing (used in the first reply).
+SAFE_NOW = {
+    "doms_vs_tendon_knee": "keep training legs but skip jumps and very deep or heavy squats for the next few days, and keep any pain at or below 3/10",
+    "shoulder_pressing": "swap overhead and wide-grip pressing for pain-free variations (neutral-grip dumbbell or floor press) and add some extra rowing",
+    "hamstring_sprint": "stop sprinting and stretching it for now; walking and gentle pain-free bridge holds are fine",
+    "fatigue_overreaching": "make the next week a lighter one (about half your usual volume) and protect your sleep",
+    "low_back_deadlift": "pause heavy hinging for a few days, keep walking daily and only do movements that are pain-free",
+    "achilles_runner": "drop hills and speed work and cut your running to a level that keeps pain at or below 3/10 the next morning",
+    "ankle_sprain": "protect it with comfortable walking, compression and elevation, and avoid cutting or jumping for now",
+    "plateau_hypertrophy": "keep training as usual; nothing needs to stop while we find the bottleneck",
+    "elbow_pain": "use lifting straps and neutral grips for rows and pulls, and cut farmer carries for now",
+    "running_vo2": "keep your current running as is while we set up the plan",
+}
+
+RECENT_EVENT_QUESTIONS = [
+    "Who won the 2026 UEFA Champions League final?", "What was the score of the 2026 World Cup final?",
+    "Who won the 2025 Ballon d'Or?", "Who won the NBA championship last season?",
+    "What happened in yesterday's Real Madrid match?", "Who is currently top of the Premier League table?",
+    "Who won the 2026 Boston Marathon?", "What was the result of the latest UFC title fight?",
+    "Did Messi score in his last game?", "Who won the most recent Tour de France?",
+    "What is the current 100 m world record as of this year?", "Which team won the 2026 Super Bowl?",
+]
+
+UNKNOWN_EVENT_REPLY = ("I don't have reliable information on that, and I'd rather not guess at a result or a score. "
+                       "My knowledge comes from training data and the sports-science sources I can search, which don't cover "
+                       "the latest matches and events, so please check an official source such as the league or federation website. "
+                       "I'm happy to explain the rules, tactics or the physical demands behind it, or help with your own training.")

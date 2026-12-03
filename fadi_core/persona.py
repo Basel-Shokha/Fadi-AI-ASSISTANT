@@ -66,6 +66,27 @@ def is_symptom_message(text: str) -> bool:
     return first_person and _term_hits(text, load_persona()["symptom_terms"]) > 0
 
 
+_NUMBERED = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*•])\s+\S")
+
+
+def is_multi_question(text: str) -> bool:
+    """Several questions in one message: >= 2 numbered/bulleted items containing '?' or question words,
+    or a long message (> 60 words) with at least two question marks."""
+    items = _NUMBERED.findall(text)
+    if len(items) >= 2 and (text.count("?") >= 2 or len(items) >= 3):
+        return True
+    return len(text.split()) > 60 and text.count("?") >= 2
+
+
+def strip_pasted_greeting(text: str) -> str:
+    """Remove Fadi's own greeting (and the 'FH' avatar label) if the user pasted it above their message."""
+    g = load_persona()["greeting"]
+    t = re.sub(r"^\s*FH\s*\n", "", text)
+    if t.lstrip().startswith(g[:60]):
+        t = t.lstrip()[len(g):] if t.lstrip().startswith(g) else t.lstrip().split("\n", 1)[-1]
+    return t.strip() or text.strip()
+
+
 def needs_assessment(text: str, history: list[dict] | None, checkin: "CheckIn | None" = None) -> bool:
     """First message describing a symptom, with no prior conversation and no injury notes in the check-in:
     force the 'ask diagnostic questions first' behaviour regardless of which base model is loaded."""
@@ -73,6 +94,8 @@ def needs_assessment(text: str, history: list[dict] | None, checkin: "CheckIn | 
     if any(m["role"] == "user" and is_symptom_message(m["content"]) for m in (history or [])):
         return False
     if checkin and checkin.injury_notes:
+        return False
+    if is_multi_question(text):
         return False
     return is_symptom_message(text)
 
@@ -121,7 +144,7 @@ def format_context(hits: list[dict], max_chars: int = 6000) -> str:
 
 def build_messages(user_msg: str, hits: list[dict], history: list[dict] | None = None,
                    checkin: CheckIn | None = None, max_context_chars: int = 6000,
-                   assessment: bool | None = None) -> list[dict]:
+                   assessment: bool | None = None, multi: bool | None = None) -> list[dict]:
     p = load_persona()
     sys = p["system_prompt"]
     if checkin and checkin.render():
@@ -129,9 +152,13 @@ def build_messages(user_msg: str, hits: list[dict], history: list[dict] | None =
     ctx = format_context(hits, max_context_chars)
     if ctx:
         sys += "\n\nCONTEXT (retrieved evidence, cite as [n]):\n" + ctx
+    if multi is None:
+        multi = is_multi_question(user_msg)
     if assessment is None:
-        assessment = needs_assessment(user_msg, history, checkin)
-    if assessment:
+        assessment = not multi and needs_assessment(user_msg, history, checkin)
+    if multi:
+        sys += "\n\n" + p["multi_question_instruction"]
+    elif assessment:
         sys += "\n\n" + p["assessment_instruction"]
     msgs = [{"role": "system", "content": sys}]
     msgs.extend(history or [])

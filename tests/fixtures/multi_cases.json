@@ -1,0 +1,22 @@
+[
+ {
+  "text": "1. Which muscles does the RDL work?\n2. What is the offside rule?",
+  "multi": true
+ },
+ {
+  "text": "Answer these:\n1. VO2max?\n2. Lactate threshold?\n3. Tapering?",
+  "multi": true
+ },
+ {
+  "text": "My knees hurt after squats. What should I do?",
+  "multi": false
+ },
+ {
+  "text": "How much protein do I need? And should I take creatine?",
+  "multi": false
+ },
+ {
+  "text": "I train five days a week with heavy squats, deadlifts and sprints, and I have been doing this for about two years now with steady progress and no injuries, but recently my sleep has been poor, work has been stressful and my lifts are stalling across the board. Should I deload this week? Or should I change my split to something with more recovery days between the heavy sessions?",
+  "multi": true
+ }
+]

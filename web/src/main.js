@@ -2,11 +2,12 @@ import persona from '../../shared/persona.json';
 import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
-import { domainGate, buildMessages, isSymptomMessage, needsAssessment } from './persona.js';
+import { domainGate, buildMessages, isSymptomMessage, needsAssessment, isMultiQuestion, splitQuestions, stripPastedGreeting } from './persona.js';
 import { BrowserLLM, LocalLLM } from './llm.js';
 import { CpuLLM } from './cpu-llm.js';
 import { MODEL } from './model-config.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
+import { cleanAnswer } from './answer.js';
 
 const $ = (s) => document.querySelector(s);
 const DATA_URL = new URL('./data', document.baseURI).href.replace(/\/$/, '');
@@ -86,7 +87,12 @@ const modelReady = (async () => {
   });
   state.llm = llm;
 })()
-  .then(() => { loader.hidden = true; $('#input').focus(); })
+  .then(() => {
+    loader.hidden = true;
+    $('#input').focus();
+    // Read the fixed instructions once in the background, so the first real question starts sooner.
+    if (state.llm?.warmUp) state.warmUp = state.llm.warmUp(persona.system_prompt);
+  })
   .catch((e) => { console.error(e); showError(friendlyLoadError(e)); throw e; });
 modelReady.catch(() => {});
 
@@ -99,11 +105,6 @@ function addMessage(role, html, extraClass = '') {
   messagesEl.appendChild(div);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return div.querySelector('.body');
-}
-
-// v1 sometimes invents "(I can see from your training log: ...)" although the app collects no log: hide such lines.
-export function cleanAnswer(t) {
-  return t.replace(/^\s*\(I can see from your (?:training log|check-in|log)[^)]*\)\.?\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 const GREETING = /^\s*(hi+|hey+|hello+|yo|hiya|sup|good (morning|afternoon|evening)|salam|shalom|marhaba|ahlan)[\s!.?]*$/i;
@@ -146,12 +147,13 @@ $('#composer').addEventListener('submit', (e) => { e.preventDefault(); send(); }
 $('#stop').onclick = () => state.llm?.interrupt();
 
 async function send() {
-  const text = input.value.trim();
-  if (!text || state.busy) return;
+  const raw = input.value.trim();
+  if (!raw || state.busy) return;
+  const text = stripPastedGreeting(persona, raw);
   state.busy = true;
   input.value = '';
   input.style.height = 'auto';
-  addMessage('user', escapeHtml(text).replace(/\n/g, '<br>'));
+  addMessage('user', escapeHtml(raw).replace(/\n/g, '<br>'));
   const body = addMessage('assistant', '<span class="typing"></span>');
   let out = '';
   try {
@@ -166,7 +168,19 @@ async function send() {
       // A message with its own sports topic is searched alone; a bare follow-up ("it's sharp, 2 weeks")
       // is searched together with the previous question.
       const q = prevUser && firstGate.s === 0 ? `${prevUser.content}\n${text}` : text;
-      hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER ? 5 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
+      if (isMultiQuestion(text)) {
+        // one search per question, best 1-2 passages each, so every question has evidence
+        const qs = splitQuestions(text).slice(0, 6);
+        const per = qs.length > 4 ? 1 : 2;
+        const seen = new Set();
+        for (const sub of qs) {
+          for (const h of await state.retriever.search(sub, per, 1, isSymptomMessage(persona, sub) ? ['exercise'] : [])) {
+            if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
+          }
+        }
+      } else {
+        hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER ? 5 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
+      }
     }
     const gate = smallTalk ? firstGate : domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, inConversation);
     if (GREETING.test(text) && !state.greeted) {
@@ -186,21 +200,37 @@ async function send() {
       body.innerHTML = '<span class="waiting">Fadi is still getting ready. Your message will be answered automatically in a moment…</span>';
       await modelReady;
     }
+    if (state.warmUp) await state.warmUp;
 
-    const assess = needsAssessment(persona, text, state.history, {});
+    const multi = isMultiQuestion(text);
+    const assess = !multi && needsAssessment(persona, text, state.history, {});
+    const fullEngine = USE_GPU || LOCAL_SERVER;
+    // Assessment turns use no evidence block (as in training) - it is shown as sources only; this also
+    // removes ~450 prompt tokens, which is most of the wait on a CPU.
+    const ctxHits = assess ? [] : hits;
+    const ctxChars = multi ? (fullEngine ? 6000 : 3000) : (fullEngine ? 5000 : 1800);
+    const maxTokens = assess ? 350 : multi ? (fullEngine ? 1500 : 1200) : 900;
     $('#send').hidden = true; $('#stop').hidden = false;
+    // While the model reads the prompt (slow on a CPU), show how far it is instead of a frozen cursor.
+    const showReading = (f) => { if (!out) body.innerHTML = `<span class="waiting">Fadi is reading the evidence… ${Math.round(f * 100)}%</span>`; };
     const generate = async (history) => {
       out = '';
       body.innerHTML = '<span class="typing"></span>';
       // CPU: shorter evidence block, because reading the prompt is the slow part on a CPU.
-      const msgs = buildMessages(persona, text, hits, history, {}, USE_GPU || LOCAL_SERVER ? 5000 : 1800, assess);
-      for await (const delta of state.llm.chat(msgs, { maxTokens: assess ? 350 : 900 })) {
+      const msgs = buildMessages(persona, text, ctxHits, history, {}, ctxChars, assess, multi);
+      for await (const delta of state.llm.chat(msgs, { maxTokens, onProgress: showReading })) {
         out += delta;
         body.innerHTML = renderMarkdown(cleanAnswer(out)) + '<span class="typing"></span>';
         messagesEl.scrollTop = messagesEl.scrollHeight;
       }
     };
+    const t0 = performance.now();
+    let tFirst = null;
+    const firstTokenWatch = setInterval(() => { if (out && tFirst === null) tFirst = performance.now(); }, 50);
     await generate(state.history.slice(-6));
+    clearInterval(firstTokenWatch);
+    window.__fadiStats = [...(window.__fadiStats || []), { ttft_ms: tFirst ? Math.round(tFirst - t0) : null,
+      total_ms: Math.round(performance.now() - t0), engine: state.llm.engine || 'gpu/local', timings: state.llm.stats || null, multi, assess }];
     // The model sometimes refuses a clearly sports-related question after a long conversation:
     // our own domain check says it is in scope, so answer it again without the earlier turns.
     if (isModelRefusal(out) && gate.s > 0 && state.history.length) await generate([]);

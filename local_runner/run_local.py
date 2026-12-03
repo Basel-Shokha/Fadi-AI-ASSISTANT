@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fadi_core.persona import (CheckIn, build_messages, domain_gate, is_symptom_message, load_persona,  # noqa: E402
-                               needs_assessment)
+from fadi_core.persona import (CheckIn, build_messages, domain_gate, is_multi_question, is_symptom_message,  # noqa: E402
+                               load_persona, needs_assessment, strip_pasted_greeting)
 
 DEFAULT_GGUF_REPO = "Qwen/Qwen2.5-3B-Instruct-GGUF"
 DEFAULT_GGUF_FILE = "qwen2.5-3b-instruct-q4_k_m.gguf"
@@ -170,6 +170,7 @@ def main():
 
     def answer(q: str):
         nonlocal last_hits
+        q = strip_pasted_greeting(q)
         prev = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
         query = f"{prev}\n{q}" if prev else q
         hits = retriever.search(query, k=args.k, demote_kinds=("exercise",) if is_symptom_message(query) else ())
@@ -184,11 +185,13 @@ def main():
                 print(f"\n[{i}] {h['citation']}\n    {' '.join(h['text'].split()[:70])}…")
             print()
             return
-        assess = needs_assessment(q, history, checkin)
-        msgs = build_messages(q, hits, history[-8:], checkin, assessment=assess)
+        multi = is_multi_question(q)
+        assess = not multi and needs_assessment(q, history, checkin)
+        # assessment turns use no evidence block (as in training); sources are still listed below the answer
+        msgs = build_messages(q, [] if assess else hits, history[-8:], checkin, assessment=assess, multi=multi)
         print("\nFadi: ", end="", flush=True)
         out = []
-        for d in backend.stream(msgs, max_tokens=350 if assess else 900):
+        for d in backend.stream(msgs, max_tokens=350 if assess else 1500 if multi else 900):
             out.append(d)
             print(d, end="", flush=True)
         print("\n")

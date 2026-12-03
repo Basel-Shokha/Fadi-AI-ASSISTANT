@@ -5,8 +5,12 @@
  "condition_assessment": 96,
  "concept": 8,
  "rules": 158,
+ "assessment_detailed": 24,
+ "multi_question": 220,
+ "unknown_recent_event": 12,
+ "pasted_greeting": 60,
  "refusal": 52,
- "total_after_weighting": 14719,
- "train": 14278,
- "val": 441
+ "total_after_weighting": 15167,
+ "train": 14712,
+ "val": 455
 }

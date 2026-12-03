@@ -5,6 +5,7 @@ Run:  python training/make_notebook.py
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "notebooks" / "train_fadi_haddad_kaggle.ipynb"
@@ -232,35 +233,15 @@ GGUF_Q4 = f"{EXPORT}/{RUN_NAME}-Q4_K_M.gguf"
 !cmake -S /kaggle/working/llama.cpp -B /kaggle/working/llama.cpp/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF > /dev/null
 !cmake --build /kaggle/working/llama.cpp/build --target llama-quantize -j 4 > /dev/null
 !/kaggle/working/llama.cpp/build/bin/llama-quantize {GGUF_F16} {GGUF_Q4} Q4_K_M
+!/kaggle/working/llama.cpp/build/bin/llama-quantize {GGUF_F16} {EXPORT}/{RUN_NAME}-Q4_0.gguf Q4_0
 !rm -f {GGUF_F16}
 !ls -lh {EXPORT}
 """),
-    code("""
-# ---------------- export WebLLM / MLC (q4f16_1) ----------------
-# Weights only: the browser reuses WebLLM's prebuilt WebGPU library for MLC_BASE_MODEL_ID (same architecture + quantisation).
-MLC_DIR = f"{EXPORT}/{RUN_NAME}-q4f16_1-MLC"
-# Wheel names change over time: try CUDA builds, then the CPU build (enough for weight conversion + config).
-import importlib, subprocess, sys
-for pkgs in (["mlc-llm-nightly-cu123", "mlc-ai-nightly-cu123"], ["mlc-llm-nightly-cu122", "mlc-ai-nightly-cu122"],
-             ["mlc-llm-nightly-cpu", "mlc-ai-nightly-cpu"]):
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--pre", "-U", "-f", "https://mlc.ai/wheels", *pkgs],
-                       capture_output=True, text=True)
-    if r.returncode == 0 and subprocess.run([sys.executable, "-c", "import mlc_llm"], capture_output=True).returncode == 0:
-        print("installed", pkgs); break
-    print("failed", pkgs, r.stderr[-500:])
-else:
-    raise RuntimeError("Could not install mlc-llm; see errors above")
-def run(cmd):
-    print("$", " ".join(cmd)); r = subprocess.run(cmd, capture_output=True, text=True)
-    print(r.stdout[-3000:], r.stderr[-3000:])
-    if r.returncode: raise RuntimeError(f"command failed: {cmd[:3]}")
-run([sys.executable, "-m", "mlc_llm", "convert_weight", MERGED, "--quantization", "q4f16_1", "--device", "cpu", "-o", MLC_DIR])
-run([sys.executable, "-m", "mlc_llm", "gen_config", MERGED, "--quantization", "q4f16_1", "--conv-template", MLC_CONV_TEMPLATE,
-     "--context-window-size", "4096", "--prefill-chunk-size", "1024", "-o", MLC_DIR])
-shards = [f for f in os.listdir(MLC_DIR) if f.startswith("params_shard")]
-assert shards and os.path.exists(f"{MLC_DIR}/mlc-chat-config.json"), f"MLC export incomplete: {os.listdir(MLC_DIR)}"
-print(len(shards), "weight shards")
-!cd {EXPORT} && tar -cf {RUN_NAME}-q4f16_1-MLC.tar {RUN_NAME}-q4f16_1-MLC && ls -lh
+    md("""
+### Browser (WebLLM) weights
+Not built here: the official `mlc_llm convert_weight` crashes in its quantizer. The repo's
+`training/convert_mlc.py` (pure numpy, byte-identical to the official WebLLM weights) converts the merged model
+from the adapter saved in `fadi-out/adapter`.
 """),
     code("""
 # ---------------- publish (optional) ----------------
@@ -271,7 +252,7 @@ if HF_TOKEN:
     user = api.whoami()["name"]
     repo = f"{user}/{RUN_NAME}-q4f16_1-MLC"
     api.create_repo(repo, exist_ok=True)
-    api.upload_folder(folder_path=MLC_DIR, repo_id=repo)
+    api.upload_folder(folder_path=f"{OUTPUT_DIR}/adapter", repo_id=repo)
     print("WebLLM weights URL for the web app's 'Custom fine-tuned weights':", f"https://huggingface.co/{repo}")
     print("Base architecture to select:", MLC_BASE_MODEL_ID)
 
@@ -284,28 +265,57 @@ if GITHUB_TOKEN and GITHUB_REPO:
                       json={"tag_name": tag, "name": f"Fadi Haddad model {tag}",
                             "body": f"Fine-tuned from {BASE_MODEL} with QLoRA. GGUF Q4_K_M for local_runner; MLC q4f16_1 for WebLLM (base library: {MLC_BASE_MODEL_ID})."})
     r.raise_for_status(); rel = r.json()
-    for path in [GGUF_Q4, f"{EXPORT}/{RUN_NAME}-q4f16_1-MLC.tar"]:
+    for path in [GGUF_Q4, f"{EXPORT}/{RUN_NAME}-Q4_0.gguf"]:
         size = os.path.getsize(path)
         assert size < 2 * 1024**3, f"{path} exceeds GitHub's 2 GB asset limit"
         with open(path, "rb") as f:
             u = requests.post(rel["upload_url"].split("{")[0], params={"name": os.path.basename(path)},
                               headers={**H, "Content-Type": "application/octet-stream"}, data=f)
         u.raise_for_status(); print("uploaded", u.json()["browser_download_url"])
-    print("Run locally: python local_runner/run_local.py --model", u.json()["browser_download_url"].replace("-q4f16_1-MLC.tar", "-Q4_K_M.gguf"))
+    print("Run locally: python local_runner/run_local.py --model", u.json()["browser_download_url"].replace("-Q4_0.gguf", "-Q4_K_M.gguf"))
 print(f"Total time {(time.time() - START) / 3600:.2f} h")
 """),
 ]
 
 
+DEFAULTS = {
+    "BASE_MODEL": "Qwen/Qwen2.5-3B-Instruct", "MLC_BASE_MODEL_ID": "Qwen2.5-3B-Instruct-q4f16_1-MLC",
+    "RUN_NAME": "fadi-haddad-3b-v2", "EPOCHS": "1", "LR": "1e-4",
+}
+
+
+def configure(cells, **kw):
+    """Return a copy of the notebook cells with the run settings replaced (e.g. a 1.5B run)."""
+    out = []
+    for c in cells:
+        src = "".join(c["source"])
+        for key, val in kw.items():
+            src = re.sub(rf"^{key} = .*$", f"{key} = {val!r}" if key not in ("EPOCHS", "LR") else f"{key} = {val}",
+                         src, count=1, flags=re.M)
+        out.append({**c, "source": src.splitlines(keepends=True)})
+    return out
+
+
 def main():
-    nb = {"cells": CELLS, "metadata": {
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--base-model", default=DEFAULTS["BASE_MODEL"])
+    ap.add_argument("--mlc-base", default=DEFAULTS["MLC_BASE_MODEL_ID"])
+    ap.add_argument("--run-name", default=DEFAULTS["RUN_NAME"])
+    ap.add_argument("--epochs", default=DEFAULTS["EPOCHS"])
+    ap.add_argument("--lr", default=DEFAULTS["LR"])
+    ap.add_argument("--out", type=Path, default=OUT)
+    a = ap.parse_args()
+    cells = configure(CELLS, BASE_MODEL=a.base_model, MLC_BASE_MODEL_ID=a.mlc_base, RUN_NAME=a.run_name,
+                      EPOCHS=a.epochs, LR=a.lr)
+    nb = {"cells": cells, "metadata": {
         "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
         "language_info": {"name": "python"},
         "kaggle": {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True, "isGpuEnabled": True}},
         "nbformat": 4, "nbformat_minor": 5}
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(nb, indent=1))
-    print("wrote", OUT)
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_text(json.dumps(nb, indent=1))
+    print("wrote", a.out)
 
 
 if __name__ == "__main__":

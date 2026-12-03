@@ -113,3 +113,40 @@ test('split weight files are re-joined in order into one stream', async () => {
   assert.equal(r.headers.get('Content-Length'), '5');
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()), new Uint8Array([1, 2, 3, 4, 5]));
 });
+
+test('cleanAnswer removes invented profile/log lines and persona echoes', async () => {
+  const { cleanAnswer } = await import('../src/answer.js');
+  const t = 'Questions:\n1. Where?\n\n(I can see from your profile that you\'re the Fadi Haddad AI Assistant and you only cover sports.)\nI can see from your training log: 3 x 8.\nPlan: rest.';
+  const c = cleanAnswer(t);
+  assert.ok(!/I can see from your/.test(c));
+  assert.ok(!/you're the Fadi Haddad/.test(c));
+  assert.match(c, /1\. Where\?/);
+  assert.match(c, /Plan: rest\./);
+});
+
+test('multi-question detection, splitting and pasted greeting removal (parity with python)', async () => {
+  const { isMultiQuestion, splitQuestions, stripPastedGreeting, needsAssessment } = await import('../src/persona.js');
+  const msg = 'Answer these:\n\n1. Which muscles does the RDL work?\n\n2. What is offside?\n\n3. My knee hurts below the kneecap for 4 weeks, what now?';
+  assert.equal(isMultiQuestion(msg), true);
+  assert.equal(needsAssessment(persona, msg), false);
+  assert.equal(splitQuestions(msg).length, 3);
+  assert.equal(isMultiQuestion('My knees hurt after squats'), false);
+  const pasted = `FH\n${persona.greeting}\n${msg}`;
+  assert.equal(stripPastedGreeting(persona, pasted), msg.trim());
+  assert.equal(stripPastedGreeting(persona, 'hello coach'), 'hello coach');
+  const cases = JSON.parse(readFileSync(new URL('../../tests/fixtures/multi_cases.json', import.meta.url)));
+  for (const c of cases) assert.equal(isMultiQuestion(c.text), c.multi, c.text);
+});
+
+test('gpu layer choice: no/fallback/no-f16 GPU -> CPU, Intel -> CPU, discrete -> full, override wins', async () => {
+  const { chooseGpuLayers } = await import('../src/gpu-probe.js');
+  assert.equal(chooseGpuLayers(null, 36), 0);
+  assert.equal(chooseGpuLayers({ isFallback: true, f16: true, vendor: 'google' }, 36), 0);
+  assert.equal(chooseGpuLayers({ f16: false, vendor: 'nvidia' }, 36), 0);
+  assert.equal(chooseGpuLayers({ f16: true, vendor: 'intel', architecture: 'gen-12lp' }, 36), 0);
+  assert.equal(chooseGpuLayers({ f16: true, vendor: 'nvidia' }, 36), 36);
+  assert.equal(chooseGpuLayers({ f16: true, vendor: 'apple' }, 28), 28);
+  assert.equal(chooseGpuLayers({ f16: true, vendor: 'nvidia' }, 36, { failedBefore: true }), 0);
+  assert.equal(chooseGpuLayers({ f16: true, vendor: 'intel' }, 36, { overrideLayers: 6 }), 6);
+  assert.equal(chooseGpuLayers(null, 36, { overrideLayers: 99 }), 36);
+});

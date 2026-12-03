@@ -27,8 +27,8 @@ sys.path.insert(0, str(ROOT))
 from fadi_core.persona import CheckIn, build_messages, load_persona  # noqa: E402
 from fadi_core.text import split_sentences  # noqa: E402
 from fadi_core.vectors import load_db_path  # noqa: E402
-from training.scenarios import (CHECKIN_VARIANTS, CONCEPTS, OFFTOPIC_PROMPTS, REFUSAL_VARIANTS,  # noqa: E402
-                                SCENARIOS)
+from training.scenarios import (CHECKIN_VARIANTS, CONCEPTS, OFFTOPIC_PROMPTS, RECENT_EVENT_QUESTIONS,  # noqa: E402
+                                REFUSAL_VARIANTS, SAFE_NOW, SCENARIOS, UNKNOWN_EVENT_REPLY)
 
 DATA_DIR = ROOT / "web" / "public" / "data"
 OUT_DIR = ROOT / "training" / "data"
@@ -189,14 +189,12 @@ def scenario_examples(rng: random.Random) -> list[dict]:
                 for ci in CHECKIN_VARIANTS:
                     checkin = CheckIn(**ci)
                     qs = sc["questions"]
-                    intro = ("Before I adjust anything, I need a few details so I don't confuse a muscle problem with a tendon or joint problem:"
-                             if sc["id"] not in ("fatigue_overreaching", "plateau_hypertrophy", "running_vo2")
-                             else "Before I give you a plan, I need a few details:")
-                    ask = (intro + "\n\n" +
-                           "\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1)) +
-                           "\n\nThe answers change the mechanism, and therefore the plan.")
-                    # Never echo the check-in in the questions: v1 learned to invent "(I can see from your training
-                    # log ...)" lines when no check-in existed. The check-in is only used in the final assessment.
+                    qs = sc["questions"][:3]
+                    said = opener.rstrip(".!?").replace("I'm", "you're").replace("My ", "your ").replace("my ", "your ").replace("I ", "you ")
+                    ask = (f"Got it: {said[0].lower() + said[1:]}. The right plan depends on whether this is a muscle, "
+                           f"tendon or joint problem (or a load/recovery issue), so for now: {SAFE_NOW[sc['id']]}.\n\n"
+                           "To pin it down, tell me:\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1)) +
+                           "\n\nWith those answers I can give you the mechanism and a full, dosed plan.")
                     assessment = sc["assessments"][key]
                     if ci.get("sleep_hours") and ci["sleep_hours"] < 7:
                         assessment += (f"\n\n**Your check-in:** at {ci['sleep_hours']} h of sleep, tissue repair and pain sensitivity are both worse; "
@@ -208,6 +206,52 @@ def scenario_examples(rng: random.Random) -> list[dict]:
                              {"role": "assistant", "content": assessment}]
                     out.append({"messages": msgs, "meta": {"type": "condition_assessment", "scenario": sc["id"], "presentation": key}})
     rng.shuffle(out)
+    return out
+
+
+def detailed_opener_examples(rng: random.Random) -> list[dict]:
+    """The athlete gives the details up front: answer directly, never re-ask what they already said."""
+    out = []
+    for sc in SCENARIOS:
+        for opener in sc["openers"]:
+            for reply, key in sc["replies"]:
+                text = f"{opener} {reply}"
+                ans = "From what you've described, here's my read.\n\n" + sc["assessments"][key]
+                out.append({"messages": build_messages(text, [], assessment=False) + [{"role": "assistant", "content": ans}],
+                            "meta": {"type": "assessment_detailed", "scenario": sc["id"]}})
+    return out
+
+
+def _strip_cites(t: str) -> str:
+    return re.sub(r"\s?\[\d+(?:[,–-]\s*\d+)*\]", "", t)
+
+
+def multi_question_examples(pool: list[tuple[str, str]], rng: random.Random, n: int = 220) -> list[dict]:
+    """Several numbered questions in one message, answered in order under headings."""
+    out = []
+    for _ in range(n):
+        k = rng.choice([2, 3, 3, 4])
+        items = rng.sample(pool, k)
+        q = "Please answer these:\n\n" + "\n\n".join(f"{i}. {qq}" for i, (qq, _) in enumerate(items, 1))
+        a = "\n\n".join(f"**{i}. {qq}**\n\n{_strip_cites(aa)}" for i, (qq, aa) in enumerate(items, 1))
+        out.append({"messages": build_messages(q, [], assessment=False, multi=True) + [{"role": "assistant", "content": a}],
+                    "meta": {"type": "multi_question", "k": k}})
+    return out
+
+
+def honesty_examples() -> list[dict]:
+    return [{"messages": build_messages(q, [], assessment=False) + [{"role": "assistant", "content": UNKNOWN_EVENT_REPLY}],
+             "meta": {"type": "unknown_recent_event"}} for q in RECENT_EVENT_QUESTIONS]
+
+
+def pasted_greeting_examples(pool: list[tuple[str, str]], rng: random.Random, n: int = 60) -> list[dict]:
+    """The user pasted Fadi's greeting above their question: answer the question, never treat it as the user's identity."""
+    g = load_persona()["greeting"]
+    out = []
+    for qq, aa in rng.sample(pool, min(n, len(pool))):
+        q = rng.choice([f"FH\n{g}\n{qq}", f"{g}\n\n{qq}"])
+        out.append({"messages": build_messages(q, [], assessment=False) + [{"role": "assistant", "content": _strip_cites(aa)}],
+                    "meta": {"type": "pasted_greeting"}})
     return out
 
 
@@ -282,9 +326,16 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
     sc = scenario_examples(rng)
     co = concept_examples()
     ru = rules_examples(con, rng)
+    da = detailed_opener_examples(rng)
+    # Q/A pool without retrieved context (answers have their [n] markers removed when reused)
+    pool = [(e["messages"][-2]["content"], e["messages"][-1]["content"]) for e in co + mus]
+    pool += [(e["messages"][-2]["content"], e["messages"][-1]["content"]) for e in rng.sample(ex, min(300, len(ex)))]
+    mq = multi_question_examples(pool, rng)
+    ho = honesty_examples()
+    pg = pasted_greeting_examples(pool, rng)
     rf = refusal_examples(rng)
     # upweight the small, high-value behavioural sets
-    allx = ex + mus * 3 + papers + sc * 4 + co * 6 + rf * 4 + ru * 2
+    allx = ex + mus * 3 + papers + sc * 4 + co * 6 + rf * 4 + ru * 2 + da * 4 + mq + ho * 6 + pg
     rng.shuffle(allx)
     n_val = max(1, int(len(allx) * val_frac))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -300,7 +351,8 @@ def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | 
         for x in allx[:n_val]:
             f.write(json.dumps(x, ensure_ascii=False) + "\n")
     stats = {"exercise": len(ex), "muscle_group": len(mus), "literature_qa": len(papers), "condition_assessment": len(sc),
-             "concept": len(co), "rules": len(ru), "refusal": len(rf), "total_after_weighting": len(allx), "train": len(allx) - n_val, "val": n_val}
+             "concept": len(co), "rules": len(ru), "assessment_detailed": len(da), "multi_question": len(mq),
+             "unknown_recent_event": len(ho), "pasted_greeting": len(pg), "refusal": len(rf), "total_after_weighting": len(allx), "train": len(allx) - n_val, "val": n_val}
     (out_dir / "dataset_stats.json").write_text(json.dumps(stats, indent=1))
     return stats
 
