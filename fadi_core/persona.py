@@ -11,9 +11,22 @@ from . import ROOT
 PERSONA_PATH = ROOT / "shared" / "persona.json"
 
 
+_PROMPT_SET = None  # None = prompts the deployed models were trained on; "v3" = improved rules for the next training
+
+
+def use_prompt_set(name: str | None) -> None:
+    global _PROMPT_SET
+    _PROMPT_SET = name
+    load_persona.cache_clear()
+
+
 @lru_cache(maxsize=1)
 def load_persona() -> dict:
-    return json.loads(PERSONA_PATH.read_text(encoding="utf-8"))
+    p = json.loads(PERSONA_PATH.read_text(encoding="utf-8"))
+    if _PROMPT_SET:
+        p = {**p, **p["prompt_sets"][_PROMPT_SET]}
+    p.setdefault("multi_question_instruction", "")
+    return p
 
 
 def _term_hits(text: str, terms: list[str]) -> int:
@@ -156,7 +169,7 @@ def build_messages(user_msg: str, hits: list[dict], history: list[dict] | None =
         multi = is_multi_question(user_msg)
     if assessment is None:
         assessment = not multi and needs_assessment(user_msg, history, checkin)
-    if multi:
+    if multi and p["multi_question_instruction"]:
         sys += "\n\n" + p["multi_question_instruction"]
     elif assessment:
         sys += "\n\n" + p["assessment_instruction"]

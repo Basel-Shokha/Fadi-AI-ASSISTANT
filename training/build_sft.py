@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fadi_core.persona import CheckIn, build_messages, load_persona  # noqa: E402
+from fadi_core.persona import CheckIn, build_messages, load_persona, use_prompt_set  # noqa: E402
 from fadi_core.text import split_sentences  # noqa: E402
 from fadi_core.vectors import load_db_path  # noqa: E402
 from training.scenarios import (CHECKIN_VARIANTS, CONCEPTS, OFFTOPIC_PROMPTS, RECENT_EVENT_QUESTIONS,  # noqa: E402
@@ -295,6 +295,14 @@ def refusal_examples(rng: random.Random) -> list[dict]:
     return out
 
 
+def build_v3(*a, **kw):
+    use_prompt_set("v3")
+    try:
+        return build(*a, **kw)
+    finally:
+        use_prompt_set(None)
+
+
 def build(data_dir: Path = DATA_DIR, out_dir: Path = OUT_DIR, max_papers: int | None = None, seed: int = 42,
           val_frac: float = 0.03) -> dict:
     rng = random.Random(seed)
@@ -364,7 +372,8 @@ def main():
     ap.add_argument("--max-papers", type=int, default=None)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
-    print(json.dumps(build(args.data, args.out, args.max_papers, args.seed), indent=1))
+    # the next training set uses the improved v3 rules (the deployed models keep the prompts they were trained on)
+    print(json.dumps(build_v3(args.data, args.out, args.max_papers, args.seed), indent=1))
 
 
 if __name__ == "__main__":

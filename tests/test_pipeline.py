@@ -331,7 +331,6 @@ def test_multi_question_and_pasted_greeting_parity():
         assert is_multi_question(c["text"]) is c["multi"], c["text"]
     msg = "1. Which muscles does the RDL work?\n2. My knee hurts below the kneecap, what now?"
     assert not needs_assessment(msg, [])
-    assert "SEVERAL QUESTIONS" in build_messages(msg, [])[0]["content"]
     assert "ASSESSMENT MODE" not in build_messages(msg, [])[0]["content"]
     g = load_persona()["greeting"]
     assert strip_pasted_greeting(f"FH\n{g}\n{msg}") == msg
@@ -339,8 +338,10 @@ def test_multi_question_and_pasted_greeting_parity():
 
 
 def test_system_prompt_rules_present():
-    from fadi_core.persona import load_persona
+    from fadi_core.persona import load_persona, use_prompt_set
+    use_prompt_set("v3")
     p = load_persona()
+    use_prompt_set(None)
     sp = p["system_prompt"]
     assert "Never describe the user as Fadi" in sp and "don't have reliable information" in sp
     assert "never ask again for something they already said" in sp

@@ -150,3 +150,13 @@ test('gpu layer choice: no/fallback/no-f16 GPU -> CPU, Intel -> CPU, discrete ->
   assert.equal(chooseGpuLayers({ f16: true, vendor: 'intel' }, 36, { overrideLayers: 6 }), 6);
   assert.equal(chooseGpuLayers(null, 36, { overrideLayers: 99 }), 36);
 });
+
+test('splitQuestions drops the intro line; recent-result questions are detected', async () => {
+  const { splitQuestions, asksRecentResult } = await import('../src/persona.js');
+  const qs = splitQuestions('Answer these 2 questions in order:\n\n1. Which muscles does the RDL work?\n\n2. What happened in the 2026 Champions League final?');
+  assert.deepEqual(qs, ['Which muscles does the RDL work?', 'What happened in the 2026 Champions League final?']);
+  assert.equal(asksRecentResult(qs[1], 2026), true);
+  assert.equal(asksRecentResult('Who won the 1998 World Cup final?', 2026), false);
+  assert.equal(asksRecentResult('Which muscles does the RDL work?', 2026), false);
+  assert.equal(asksRecentResult('Who is currently top of the Premier League table?', 2026), true);
+});

@@ -38,10 +38,23 @@ export function isMultiQuestion(text) {
 
 /** Split a multi-question message into its questions (numbered items, else sentences ending in '?'). */
 export function splitQuestions(text) {
-  const parts = text.split(/^\s*\d+[.)]\s+/m).map((p) => p.trim()).filter(Boolean);
-  if (parts.length >= 2) return parts.filter((p) => p.split(/\s+/).length >= 3);
+  const pieces = text.split(/^\s*\d+[.)]\s+/m);
+  // pieces[0] is whatever came before "1." (e.g. "Answer these 6 questions:"), not a question
+  const parts = pieces.slice(1).map((p) => p.trim()).filter((p) => p.split(/\s+/).length >= 3);
+  if (parts.length >= 2) return parts;
   return (text.match(/[^?]+\?/g) || []).map((p) => p.trim());
 }
+
+/** Questions about recent results the model cannot know (e.g. "what happened in the 2026 Champions League final"). */
+export function asksRecentResult(text, nowYear = new Date().getFullYear()) {
+  const years = (text.match(/\b20\d\d\b/g) || []).map(Number);
+  const recent = years.some((y) => y >= Math.min(nowYear - 1, 2025));
+  const resultWords = /\b(final|won|win|winner|result|score|scored|champion|beat|lost|happened|standings|table)\b/i.test(text);
+  const recency = /\b(last night|yesterday|this season|this week|latest|most recent|currently top)\b/i.test(text);
+  return resultWords && (recent || recency);
+}
+
+export const RECENT_RESULT_NOTE = "On the recent result or event you asked about: I don't have reliable information on it, so I won't guess. Please check an official source (the league, federation or competition website).";
 
 /** Remove Fadi's own greeting (and the "FH" avatar label) if the user pasted it above their message. */
 export function stripPastedGreeting(persona, text) {
@@ -94,7 +107,7 @@ export function buildMessages(persona, userMsg, hits, history = [], checkIn = {}
   if (ctx) sys += '\n\nCONTEXT (retrieved evidence, cite as [n]):\n' + ctx;
   if (multi === null) multi = isMultiQuestion(userMsg);
   if (assessment === null) assessment = !multi && needsAssessment(persona, userMsg, history, checkIn);
-  if (multi) sys += '\n\n' + persona.multi_question_instruction;
+  if (multi && persona.multi_question_instruction) sys += '\n\n' + persona.multi_question_instruction;
   else if (assessment) sys += '\n\n' + persona.assessment_instruction;
   const content = assessment ? `${userMsg}\n\n${persona.assessment_reminder}` : userMsg;
   return [{ role: 'system', content: sys }, ...history, { role: 'user', content }];

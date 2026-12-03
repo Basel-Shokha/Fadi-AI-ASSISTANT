@@ -2,7 +2,7 @@ import persona from '../../shared/persona.json';
 import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
-import { domainGate, buildMessages, isSymptomMessage, needsAssessment, isMultiQuestion, splitQuestions, stripPastedGreeting } from './persona.js';
+import { domainGate, buildMessages, isSymptomMessage, needsAssessment, isMultiQuestion, splitQuestions, stripPastedGreeting, asksRecentResult, RECENT_RESULT_NOTE } from './persona.js';
 import { BrowserLLM, LocalLLM } from './llm.js';
 import { CpuLLM } from './cpu-llm.js';
 import { MODEL } from './model-config.js';
@@ -161,6 +161,7 @@ async function send() {
     await kbReady;
     const inConversation = state.history.length > 0;
     let hits = [];
+    const subs = [];
     const firstGate = domainGate(persona, text, null, 0.62, inConversation);
     const smallTalk = firstGate.s === 0 && text.split(/\s+/).length <= 4 && !isSymptomMessage(persona, text);
     if (state.retriever && !smallTalk) {
@@ -169,14 +170,12 @@ async function send() {
       // is searched together with the previous question.
       const q = prevUser && firstGate.s === 0 ? `${prevUser.content}\n${text}` : text;
       if (isMultiQuestion(text)) {
-        // one search per question, best 1-2 passages each, so every question has evidence
-        const qs = splitQuestions(text).slice(0, 6);
-        const per = qs.length > 4 ? 1 : 2;
+        // one search per question, so every question gets its own evidence
         const seen = new Set();
-        for (const sub of qs) {
-          for (const h of await state.retriever.search(sub, per, 1, isSymptomMessage(persona, sub) ? ['exercise'] : [])) {
-            if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
-          }
+        for (const sub of splitQuestions(text).slice(0, 8)) {
+          const subHits = await state.retriever.search(sub, USE_GPU || LOCAL_SERVER ? 3 : 2, 1, isSymptomMessage(persona, sub) ? ['exercise'] : []);
+          subs.push({ q: sub, hits: subHits });
+          for (const h of subHits) if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
         }
       } else {
         hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER ? 5 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
@@ -202,38 +201,59 @@ async function send() {
     }
     if (state.warmUp) await state.warmUp;
 
-    const multi = isMultiQuestion(text);
-    const assess = !multi && needsAssessment(persona, text, state.history, {});
+    const multi = subs.length >= 2;
     const fullEngine = USE_GPU || LOCAL_SERVER;
-    // Assessment turns use no evidence block (as in training) - it is shown as sources only; this also
-    // removes ~450 prompt tokens, which is most of the wait on a CPU.
-    const ctxHits = assess ? [] : hits;
-    const ctxChars = multi ? (fullEngine ? 6000 : 3000) : (fullEngine ? 5000 : 1800);
-    const maxTokens = assess ? 350 : multi ? (fullEngine ? 1500 : 1200) : 900;
     $('#send').hidden = true; $('#stop').hidden = false;
-    // While the model reads the prompt (slow on a CPU), show how far it is instead of a frozen cursor.
-    const showReading = (f) => { if (!out) body.innerHTML = `<span class="waiting">Fadi is reading the evidence… ${Math.round(f * 100)}%</span>`; };
-    const generate = async (history) => {
-      out = '';
-      body.innerHTML = '<span class="typing"></span>';
-      // CPU: shorter evidence block, because reading the prompt is the slow part on a CPU.
-      const msgs = buildMessages(persona, text, ctxHits, history, {}, ctxChars, assess, multi);
-      for await (const delta of state.llm.chat(msgs, { maxTokens, onProgress: showReading })) {
-        out += delta;
-        body.innerHTML = renderMarkdown(cleanAnswer(out)) + '<span class="typing"></span>';
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-      }
-    };
     const t0 = performance.now();
     let tFirst = null;
-    const firstTokenWatch = setInterval(() => { if (out && tFirst === null) tFirst = performance.now(); }, 50);
-    await generate(state.history.slice(-6));
-    clearInterval(firstTokenWatch);
+
+    // Ask the model one question and stream it into the bubble after `prefix` (earlier answers of a multi-question message).
+    const answerOne = async (question, qHits, history, prefix = '') => {
+      const assess = needsAssessment(persona, question, history, {});
+      // Assessment turns use no evidence block (as in training; sources are still listed) - also the main CPU saving.
+      const ctxHits = assess ? [] : qHits;
+      const ctxChars = fullEngine ? 5000 : 1800;
+      const maxTokens = assess ? 350 : multi ? (fullEngine ? 700 : 500) : 900;
+      let part = '';
+      const showReading = (f) => {
+        if (!part) body.innerHTML = renderMarkdown(prefix) + `<span class="waiting">Fadi is reading the evidence… ${Math.round(f * 100)}%</span>`;
+      };
+      const run = async (hist, ctx) => {
+        part = '';
+        const msgs = buildMessages(persona, question, ctx, hist, {}, ctxChars, assess);
+        for await (const delta of state.llm.chat(msgs, { maxTokens, onProgress: showReading })) {
+          if (tFirst === null) tFirst = performance.now();
+          part += delta;
+          body.innerHTML = renderMarkdown(cleanAnswer(prefix + part)) + '<span class="typing"></span>';
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+      };
+      await run(history, ctxHits);
+      // Our domain check says this is in scope, but the model refused (small models get thrown off by
+      // earlier turns or by a passage): answer again without them.
+      if (isModelRefusal(part) && (gate.s > 0 || multi)) await run([], []);
+      return { part, assess };
+    };
+
+    let assessUsed = false;
+    if (multi) {
+      // Several questions: one focused model call per question (small models answer one question far better
+      // than six at once), shown in order under headings.
+      out = '';
+      for (const [i, sq] of subs.entries()) {
+        const head = `**${i + 1}. ${sq.q.replace(/\s+/g, ' ').trim()}**\n\n`;
+        const { part, assess } = await answerOne(sq.q, sq.hits, [], out + head);
+        assessUsed ||= assess;
+        out += head + cleanAnswer(part) + (asksRecentResult(sq.q) ? `\n\n*${RECENT_RESULT_NOTE}*` : '') + '\n\n';
+      }
+    } else {
+      const { part, assess } = await answerOne(text, hits, state.history.slice(-6));
+      assessUsed = assess;
+      out = part + (asksRecentResult(text) ? `\n\n*${RECENT_RESULT_NOTE}*` : '');
+    }
     window.__fadiStats = [...(window.__fadiStats || []), { ttft_ms: tFirst ? Math.round(tFirst - t0) : null,
-      total_ms: Math.round(performance.now() - t0), engine: state.llm.engine || 'gpu/local', timings: state.llm.stats || null, multi, assess }];
-    // The model sometimes refuses a clearly sports-related question after a long conversation:
-    // our own domain check says it is in scope, so answer it again without the earlier turns.
-    if (isModelRefusal(out) && gate.s > 0 && state.history.length) await generate([]);
+      total_ms: Math.round(performance.now() - t0), engine: state.llm.engine || 'gpu/local', timings: state.llm.stats || null,
+      multi, questions: subs.length || 1, assess: assessUsed }];
     // A short in-scope message ("can u help me", "thanks") must never get a refusal.
     if (isModelRefusal(out) && smallTalk) out = smallTalkReply(text);
     out = cleanAnswer(out);
