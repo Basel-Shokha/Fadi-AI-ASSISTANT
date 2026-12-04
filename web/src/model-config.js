@@ -18,3 +18,30 @@ export const MODEL = {
     baseUrl: 'https://raw.githubusercontent.com/Basel-Shokha/Fadi-AI-ASSISTANT/model-weights/fadi-v1-cpu/',
   },
 };
+
+// Models for the in-browser CPU/hybrid engine. Each is cached in its own OPFS folder, so switching never re-downloads.
+// promptSet: which persona.prompt_sets entry the model was trained with (null = top-level prompts).
+export const MODELS = {
+  '3b': { ...MODEL, promptSet: null },
+  '1.5b': {
+    id: 'Fadi-Haddad-1.5B-v1',
+    label: 'Fadi Haddad 1.5B (v1, fast)',
+    approxDownloadGB: 1.0,
+    nLayers: 28,
+    promptSet: 'v3',
+    cpu: { baseUrl: 'https://raw.githubusercontent.com/Basel-Shokha/Fadi-AI-ASSISTANT/model-weights/fadi-1p5b-cpu/' },
+  },
+};
+
+/** Which model to load. The 3B is the default everywhere: in the 2026-12-04 evaluation through the chat UI the
+ *  1.5B was ~1.5-2x faster but clearly worse (repeated its questions instead of assessing, failed the protein
+ *  question, copied retrieved passages instead of answering). It is only used via the hidden ?model=1.5b. */
+export function chooseModelKey({ override = null } = {}) {
+  if (override && MODELS[override]) return override;
+  return '3b';
+}
+
+/** Merge the prompt set a model was trained with into the persona. */
+export function personaFor(persona, model) {
+  return model?.promptSet ? { ...persona, ...persona.prompt_sets[model.promptSet] } : persona;
+}

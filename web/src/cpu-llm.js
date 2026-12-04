@@ -3,7 +3,7 @@
 // cross-origin isolated (coi-serviceworker.js), single-threaded otherwise.
 import { Wllama } from '@wllama/wllama';
 import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url';
-import { MODEL } from './model-config.js';
+import { MODEL, MODELS } from './model-config.js';
 import { chooseGpuLayers, probeGpu } from './gpu-probe.js';
 
 async function streamTo(url, writable, onBytes) {
@@ -28,11 +28,12 @@ async function streamTo(url, writable, onBytes) {
 /** Download the model as its gguf-split files, in order, straight into the browser's private disk storage
  *  (OPFS). The returned File objects are disk-backed, so a 2 GB model never has to sit in memory as Blobs
  *  (Chrome fails to read those back), and later visits load instantly from disk. */
-export async function downloadModel(onProgress) {
-  const manifest = await (await fetch(MODEL.cpu.baseUrl + 'parts.json', { cache: 'no-cache' })).json();
+export async function downloadModel(onProgress, model = MODEL) {
+  const manifest = await (await fetch(model.cpu.baseUrl + 'parts.json', { cache: 'no-cache' })).json();
   const root = await navigator.storage.getDirectory();
-  const dirName = 'fadi-' + MODEL.id;
-  for await (const [name] of root.entries()) if (name.startsWith('fadi-') && name !== dirName) await root.removeEntry(name, { recursive: true });
+  const dirName = 'fadi-' + model.id;
+  const keep = new Set(Object.values(MODELS).map((m) => 'fadi-' + m.id)); // never delete another current model's cache
+  for await (const [name] of root.entries()) if (name.startsWith('fadi-') && !keep.has(name)) await root.removeEntry(name, { recursive: true });
   const dir = await root.getDirectoryHandle(dirName, { create: true });
   try { await navigator.storage.persist?.(); } catch { /* optional */ }
   let loaded = 0;
@@ -47,7 +48,7 @@ export async function downloadModel(onProgress) {
       let file = await handle.getFile();
       if (file.size !== f.bytes) {               // not cached yet (or a partial earlier download)
         const w = await handle.createWritable();
-        for (const p of f.parts) await streamTo(MODEL.cpu.baseUrl + p.file, w, tick);
+        for (const p of f.parts) await streamTo(model.cpu.baseUrl + p.file, w, tick);
         await w.close();
         file = await handle.getFile();
         if (file.size !== f.bytes) throw new Error(`model file ${f.file} incomplete (${file.size} of ${f.bytes} bytes)`);
@@ -84,15 +85,16 @@ export class CpuLLM {
     });
   }
 
-  async load(onProgress) {
-    const files = await downloadModel((f) => onProgress({ phase: 'download', progress: f }));
+  async load(onProgress, model = MODEL) {
+    this.model = model;
+    const files = await downloadModel((f) => onProgress({ phase: 'download', progress: f }), model);
     onProgress({ phase: 'start', progress: 1 });
     const params = new URLSearchParams(location.search);
     const override = params.has('gpu_layers') ? parseInt(params.get('gpu_layers'), 10) : null;
     const threads = params.has('threads') ? Math.max(1, parseInt(params.get('threads'), 10) || 1) : threadCount();
     const forceCpu = params.get('engine') === 'cpu';
     const adapter = forceCpu ? null : await probeGpu();
-    let gpuLayers = forceCpu ? 0 : chooseGpuLayers(adapter, MODEL.nLayers, { overrideLayers: override, failedBefore: lsGet(FAIL_KEY) === '1' && override === null });
+    let gpuLayers = forceCpu ? 0 : chooseGpuLayers(adapter, model.nLayers, { overrideLayers: override, failedBefore: lsGet(FAIL_KEY) === '1' && override === null });
     try {
       await this._load(files, gpuLayers, threads);
     } catch (e) {

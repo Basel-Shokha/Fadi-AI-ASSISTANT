@@ -1,11 +1,11 @@
-import persona from '../../shared/persona.json';
+import personaBase from '../../shared/persona.json';
 import { loadKnowledgeBase } from './kb.js';
 import { Embedder } from './embedder.js';
 import { Retriever } from './rag.js';
 import { domainGate, buildMessages, isSymptomMessage, needsAssessment, isMultiQuestion, splitQuestions, stripPastedGreeting, asksRecentResult, RECENT_RESULT_NOTE } from './persona.js';
 import { BrowserLLM, LocalLLM } from './llm.js';
 import { CpuLLM } from './cpu-llm.js';
-import { MODEL } from './model-config.js';
+import { MODELS, chooseModelKey, personaFor } from './model-config.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 import { cleanAnswer } from './answer.js';
 
@@ -16,6 +16,12 @@ const PARAMS = new URLSearchParams(location.search);
 const LOCAL_SERVER = PARAMS.get('server');
 // Default engine: CPU (no graphics card load). ?engine=gpu uses WebGPU instead.
 const USE_GPU = PARAMS.get('engine') === 'gpu';
+// 3B by default; hidden ?model=1.5b loads the faster (but weaker) 1.5B.
+const MODEL_KEY = USE_GPU ? '3b' : chooseModelKey({ override: PARAMS.get('model') });
+const ACTIVE_MODEL = MODELS[MODEL_KEY];
+// Each model gets exactly the instructions it was trained with.
+const persona = personaFor(personaBase, ACTIVE_MODEL);
+window.__fadiModel = { key: MODEL_KEY, id: ACTIVE_MODEL.id };
 
 const state = { retriever: null, llm: null, history: [], busy: false, progress: 0 };
 
@@ -72,7 +78,7 @@ const modelReady = (async () => {
   }
   const llm = USE_GPU ? new BrowserLLM() : new CpuLLM();
   showLoading('Getting Fadi ready…', 0);
-  const firstVisitHint = `first visit only, about ${MODEL.approxDownloadGB} GB`;
+  const firstVisitHint = `first visit only, about ${ACTIVE_MODEL.approxDownloadGB} GB`;
   await llm.load((p) => {
     state.progress = p.progress ?? 0;
     const pct = Math.round(state.progress * 100);
@@ -84,7 +90,7 @@ const modelReady = (async () => {
     } else {
       showLoading('Loading Fadi into memory…', 1);
     }
-  });
+  }, ACTIVE_MODEL);
   state.llm = llm;
 })()
   .then(() => {

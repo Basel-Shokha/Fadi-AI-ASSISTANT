@@ -160,3 +160,15 @@ test('splitQuestions drops the intro line; recent-result questions are detected'
   assert.equal(asksRecentResult('Which muscles does the RDL work?', 2026), false);
   assert.equal(asksRecentResult('Who is currently top of the Premier League table?', 2026), true);
 });
+
+test('model choice: 3B by default everywhere, 1.5B only via override; prompt set merge', async () => {
+  const { chooseModelKey, personaFor, MODELS } = await import('../src/model-config.js');
+  assert.equal(chooseModelKey({}), '3b');
+  assert.equal(chooseModelKey({ override: '1.5b' }), '1.5b');
+  assert.equal(chooseModelKey({ override: 'nope' }), '3b');
+  assert.equal(personaFor(persona, MODELS['3b']).system_prompt, persona.system_prompt);
+  const p15 = personaFor(persona, MODELS['1.5b']);
+  assert.equal(p15.system_prompt, persona.prompt_sets.v3.system_prompt);
+  assert.ok(p15.multi_question_instruction.length > 20);
+  assert.notEqual(MODELS['3b'].id, MODELS['1.5b'].id);
+});
