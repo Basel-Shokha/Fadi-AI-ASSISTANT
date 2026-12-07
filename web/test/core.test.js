@@ -172,3 +172,23 @@ test('model choice: 3B by default everywhere, 1.5B only via override; prompt set
   assert.ok(p15.multi_question_instruction.length > 20);
   assert.notEqual(MODELS['3b'].id, MODELS['1.5b'].id);
 });
+
+test('gemini request conversion and SSE parsing', async () => {
+  const { toGeminiRequest, parseGeminiSSE } = await import('../src/gemini-llm.js');
+  const body = toGeminiRequest([{ role: 'system', content: 'S' }, { role: 'user', content: 'q1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'q2' }], { search: true, maxTokens: 100 });
+  assert.equal(body.systemInstruction.parts[0].text, 'S');
+  assert.deepEqual(body.contents.map((c) => c.role), ['user', 'model', 'user']);
+  assert.equal(body.generationConfig.maxOutputTokens, 100);
+  assert.deepEqual(body.tools, [{ google_search: {} }]);
+  const enc = new TextEncoder();
+  const ev = (o) => `data: ${JSON.stringify(o)}\r\n\r\n`;
+  const stream = new ReadableStream({ start(c) {
+    c.enqueue(enc.encode(ev({ candidates: [{ content: { parts: [{ text: 'thinking', thought: true }, { text: 'Hel' }] } }] })));
+    c.enqueue(enc.encode(ev({ candidates: [{ content: { parts: [{ text: 'lo' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://x', title: 'X' } }] } }] })));
+    c.close();
+  } });
+  let s = ''; let src = [];
+  for await (const d of parseGeminiSSE(stream, (w) => { src = w; })) s += d;
+  assert.equal(s, 'Hello');
+  assert.deepEqual(src, [{ uri: 'https://x', title: 'X' }]);
+});

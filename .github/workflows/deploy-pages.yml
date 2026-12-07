@@ -32,6 +32,8 @@ jobs:
       - name: Check knowledge base is present
         run: test -f public/data/manifest.json || (echo "Run the ingest pipeline (or the update-knowledge workflow) first" && exit 1)
       - run: npm run build
+        env:
+          VITE_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

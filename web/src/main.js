@@ -5,6 +5,8 @@ import { Retriever } from './rag.js';
 import { domainGate, buildMessages, isSymptomMessage, needsAssessment, isMultiQuestion, splitQuestions, stripPastedGreeting, asksRecentResult, RECENT_RESULT_NOTE } from './persona.js';
 import { BrowserLLM, LocalLLM } from './llm.js';
 import { CpuLLM } from './cpu-llm.js';
+import { GeminiLLM, geminiKey } from './gemini-llm.js';
+import { KB_FUNCTIONS, runKbTool } from './kb-tools.js';
 import { MODELS, chooseModelKey, personaFor } from './model-config.js';
 import { renderMarkdown, escapeHtml } from './markdown.js';
 import { cleanAnswer } from './answer.js';
@@ -24,6 +26,21 @@ const persona = personaFor(personaBase, ACTIVE_MODEL);
 window.__fadiModel = { key: MODEL_KEY, id: ACTIVE_MODEL.id };
 
 const state = { retriever: null, llm: null, history: [], busy: false, progress: 0 };
+
+// ---------------- engine choice: Gemini (cloud, instant) or Fadi (our model, on this device) ----------------
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+// Any explicit "our engine" URL option means our model; otherwise the remembered choice, default Gemini.
+const OURS_FORCED = !!(LOCAL_SERVER || PARAMS.get('engine') || PARAMS.get('model'));
+const GEMINI_AVAILABLE = !!geminiKey();
+state.choice = OURS_FORCED || !GEMINI_AVAILABLE ? 'fadi' : (PARAMS.get('use') || lsGet('fadi-engine') || 'gemini');
+if (!GEMINI_AVAILABLE) document.getElementById('engine-switch')?.setAttribute('hidden', '');
+const gemini = new GeminiLLM();
+// Gemini gets the improved v3 instructions (a large model follows any wording; our small models need their own).
+const geminiPersona = (() => {
+  const p = personaFor(personaBase, { promptSet: 'v3' });
+  return { ...p, system_prompt: "Your name is Fadi (FadiGemini, the Fadi Haddad AI Assistant). Do not introduce yourself or greet unless the user asks who you are or greets you; go straight to the answer. Only if someone asks which AI or technology you run on, say honestly that you are powered by Google's Gemini together with Fadi's own sports-science knowledge base.\n\n" + p.system_prompt };
+})();
 
 // ---------------- loading banner ----------------
 const loader = $('#loader');
@@ -45,6 +62,7 @@ const kbReady = loadKnowledgeBase(DATA_URL)
   .then((kb) => {
     const embedder = new Embedder(kb.manifest);
     state.retriever = new Retriever(kb, embedder);
+    state.kb = kb;
     embedder.init().catch((e) => console.warn('embedder unavailable, keyword search only', e));
   })
   .catch((e) => console.error('knowledge base failed to load', e));
@@ -68,7 +86,10 @@ function friendlyLoadError(e) {
   return `Fadi couldn't start: ${escapeHtml(msg)}<br><br>Please reload the page. If it keeps happening, try Chrome or Edge on a computer.`;
 }
 
-const modelReady = (async () => {
+let modelReady = null;
+function startOurModel() {
+  if (modelReady) return modelReady;
+  modelReady = (async () => {
   if (LOCAL_SERVER) {
     const llm = new LocalLLM(LOCAL_SERVER, '');
     const models = await llm.ping();
@@ -100,7 +121,19 @@ const modelReady = (async () => {
     if (state.llm?.warmUp) state.warmUp = state.llm.warmUp(persona.system_prompt);
   })
   .catch((e) => { console.error(e); showError(friendlyLoadError(e)); throw e; });
-modelReady.catch(() => {});
+  modelReady.catch(() => {});
+  return modelReady;
+}
+if (state.choice === 'fadi') startOurModel(); else loader.hidden = true;
+
+function setChoice(c) {
+  state.choice = c;
+  lsSet('fadi-engine', c);
+  document.querySelectorAll('#engine-switch button').forEach((b) => b.classList.toggle('active', b.dataset.engine === c));
+  if (c === 'fadi') startOurModel(); else loader.hidden = true;
+}
+document.querySelectorAll('#engine-switch button').forEach((b) => { b.onclick = () => { if (!state.busy) setChoice(b.dataset.engine); }; });
+setChoice(state.choice);
 
 // ---------------- chat ----------------
 const messagesEl = $('#messages');
@@ -152,6 +185,56 @@ input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey)
 $('#composer').addEventListener('submit', (e) => { e.preventDefault(); send(); });
 $('#stop').onclick = () => state.llm?.interrupt();
 
+// One Gemini call for the whole message (it handles several questions itself), grounded in our retrieved
+// passages; live Google Search only for questions about recent results. Returns the answer, or null to fall back.
+async function answerWithGemini(text, hits, subs, body) {
+  const multi = subs.length >= 2;
+  const assess = !multi && needsAssessment(geminiPersona, text, state.history, {});
+  const recent = asksRecentResult(text);
+  const msgs = buildMessages(geminiPersona, text, hits.slice(0, 8), state.history.slice(-10), {}, 9000, assess, multi);
+  msgs[0].content += '\n\nFor exact numbers use the lookup tools: get_food_nutrients (USDA values per 100 g), get_exercise (muscles, joints, cues) and get_olympic_results (medallists 1896-2016). Never guess a number you can look up.';
+  msgs[0].content += recent
+    ? '\n\nFor questions about recent events or results, use Google Search (or the CONTEXT) and cite what you used; if you have no source, say you have no reliable information instead of guessing.'
+    : '';
+  if (!recent) msgs[0].content += '\n\nYou have a tool, search_knowledge_base. If the CONTEXT passages do not fully cover the question (or each of several questions), search our knowledge base first, with specific queries, and cite the passages it returns by their numbers. Prefer our sources over general knowledge.';
+  const t0 = performance.now();
+  let out = '';
+  const base = Math.min(hits.length, 8);
+  const searchFn = async (q, offset) => {
+    if (!state.retriever) return { text: 'Knowledge base not available.', hits: [] };
+    const found = (await state.retriever.search(q, 4, 2)).filter((h) => !hits.some((x) => x.id === h.id));
+    const text = found.map((h, i) => `[${base + offset + i + 1}] ${h.citation || h.title}\n${h.text}`).join('\n\n');
+    return { text, hits: found };
+  };
+  $('#send').hidden = true; $('#stop').hidden = false;
+  let looked = [];
+  try {
+    body.innerHTML = '<span class="waiting">Fadi (Gemini) is reading our sources…</span>';
+    const res = await gemini.agentAnswer(msgs, {
+      searchFn, search: recent, maxTokens: multi ? 4096 : 2048,
+      functions: state.kb ? KB_FUNCTIONS : [],
+      runTool: async (name, args, offset) => runKbTool(state.kb.db, name, args, base + offset + 1),
+      onSearch: (q, tool) => {
+        const what = { get_food_nutrients: 'Looking up nutrition', get_exercise: 'Looking up the exercise', get_olympic_results: 'Looking up Olympic results' }[tool] || 'Searching our database';
+        body.innerHTML = `<span class="waiting">${what}: “${escapeHtml(q)}”…</span>`;
+      },
+    });
+    out = res.text;
+    looked = res.hits;
+  } catch (e) {
+    console.warn('Gemini failed', e);
+    return null;
+  }
+  if (!out) return null;
+  out = cleanAnswer(out);
+  const web = gemini.webSources.map((w) => ({ title: w.title, citation: `Web: ${w.title}`, url: w.uri }));
+  body.innerHTML = renderMarkdown(out) + sourcesHtml([...hits.slice(0, 8), ...looked, ...web]);
+  state.history.push({ role: 'user', content: text }, { role: 'assistant', content: out });
+  window.__fadiStats = [...(window.__fadiStats || []), { engine: 'gemini', model: gemini.lastModel,
+    total_ms: Math.round(performance.now() - t0), db_searches: looked.length, multi, assess }];
+  return out;
+}
+
 async function send() {
   const raw = input.value.trim();
   if (!raw || state.busy) return;
@@ -179,12 +262,12 @@ async function send() {
         // one search per question, so every question gets its own evidence
         const seen = new Set();
         for (const sub of splitQuestions(text).slice(0, 8)) {
-          const subHits = await state.retriever.search(sub, USE_GPU || LOCAL_SERVER ? 3 : 2, 1, isSymptomMessage(persona, sub) ? ['exercise'] : []);
+          const subHits = await state.retriever.search(sub, USE_GPU || LOCAL_SERVER || state.choice === 'gemini' ? 3 : 2, 1, isSymptomMessage(persona, sub) ? ['exercise'] : []);
           subs.push({ q: sub, hits: subHits });
           for (const h of subHits) if (!seen.has(h.id)) { seen.add(h.id); hits.push(h); }
         }
       } else {
-        hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER ? 5 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
+        hits = await state.retriever.search(q, USE_GPU || LOCAL_SERVER || state.choice === 'gemini' ? 6 : 3, 2, isSymptomMessage(persona, q) ? ['exercise'] : []);
       }
     }
     const gate = smallTalk ? firstGate : domainGate(persona, text, state.retriever?.lastTopSimilarity ?? null, 0.62, inConversation);
@@ -201,8 +284,22 @@ async function send() {
 
     }
 
+    if (state.choice === 'gemini') {
+      const done = await answerWithGemini(text, hits, subs, body);
+      if (done) { out = done; return; }
+      // Gemini unavailable (busy / free quota / offline): use our model only if it is already loaded here,
+      // otherwise don't start a surprise 1.9 GB download - tell the user instead.
+      if (!state.llm) {
+        body.innerHTML = renderMarkdown('FadiGemini is busy right now (the free limit is reached for the moment). Please try again in a minute, or tap **Fadi** at the top to use our model on this device.');
+        return;
+      }
+      body.innerHTML = '<span class="waiting">FadiGemini is busy right now, so Fadi (our model) will answer instead…</span>';
+    }
     if (!state.llm) {
-      body.innerHTML = '<span class="waiting">Fadi is still getting ready. Your message will be answered automatically in a moment…</span>';
+      if (!modelReady) startOurModel();
+      if (!body.textContent.includes('FadiGemini is busy')) {
+        body.innerHTML = '<span class="waiting">Fadi is still getting ready. Your message will be answered automatically in a moment…</span>';
+      }
       await modelReady;
     }
     if (state.warmUp) await state.warmUp;

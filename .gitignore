@@ -13,3 +13,7 @@ training/output/
 *.gguf
 .venv/
 data/state/
+
+# local secrets (never commit)
+.env.local
+*.env.local
