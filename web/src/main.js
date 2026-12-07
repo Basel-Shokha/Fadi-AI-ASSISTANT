@@ -58,14 +58,26 @@ function showError(html) {
 }
 
 // ---------------- knowledge base (evidence for answers) ----------------
-const kbReady = loadKnowledgeBase(DATA_URL)
-  .then((kb) => {
-    const embedder = new Embedder(kb.manifest);
-    state.retriever = new Retriever(kb, embedder);
-    state.kb = kb;
-    embedder.init().catch((e) => console.warn('embedder unavailable, keyword search only', e));
-  })
-  .catch((e) => console.error('knowledge base failed to load', e));
+// The knowledge base is ~95 MB (unpacked ~290 MB in memory). It loads in the background and is never waited for
+// by FadiGemini; on phones / low-memory devices it is not loaded at all in FadiGemini mode.
+const IS_LIGHT_DEVICE = (navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+  || (navigator.deviceMemory !== undefined && navigator.deviceMemory <= 4);
+let kbReady = null;
+function ensureKb() {
+  if (!kbReady) {
+    kbReady = loadKnowledgeBase(DATA_URL)
+      .then((kb) => {
+        const embedder = new Embedder(kb.manifest);
+        state.retriever = new Retriever(kb, embedder);
+        state.kb = kb;
+        embedder.init().catch((e) => console.warn('embedder unavailable, keyword search only', e));
+      })
+      .catch((e) => console.error('knowledge base failed to load', e));
+  }
+  return kbReady;
+}
+/** Wait for the knowledge base at most `ms` milliseconds (it keeps loading in the background). */
+const kbWithin = (ms) => Promise.race([ensureKb(), new Promise((r) => setTimeout(r, ms))]);
 
 // ---------------- our model ----------------
 function friendlyLoadError(e) {
@@ -124,13 +136,13 @@ function startOurModel() {
   modelReady.catch(() => {});
   return modelReady;
 }
-if (state.choice === 'fadi') startOurModel(); else loader.hidden = true;
+if (state.choice === 'fadi') { ensureKb(); startOurModel(); } else { loader.hidden = true; if (!IS_LIGHT_DEVICE) ensureKb(); }
 
 function setChoice(c) {
   state.choice = c;
   lsSet('fadi-engine', c);
   document.querySelectorAll('#engine-switch button').forEach((b) => b.classList.toggle('active', b.dataset.engine === c));
-  if (c === 'fadi') startOurModel(); else loader.hidden = true;
+  if (c === 'fadi') { ensureKb(); startOurModel(); } else loader.hidden = true;
 }
 document.querySelectorAll('#engine-switch button').forEach((b) => { b.onclick = () => { if (!state.busy) setChoice(b.dataset.engine); }; });
 setChoice(state.choice);
@@ -196,12 +208,13 @@ async function answerWithGemini(text, hits, subs, body) {
   msgs[0].content += recent
     ? '\n\nFor questions about recent events or results, use Google Search (or the CONTEXT) and cite what you used; if you have no source, say you have no reliable information instead of guessing.'
     : '';
-  if (!recent) msgs[0].content += '\n\nYou have a tool, search_knowledge_base. If the CONTEXT passages do not fully cover the question (or each of several questions), search our knowledge base first, with specific queries, and cite the passages it returns by their numbers. Prefer our sources over general knowledge.';
+  if (!recent) msgs[0].content += '\n\nYou have a tool, search_knowledge_base. Use it only when a factual or scientific point needs evidence that the CONTEXT does not cover (then search with specific queries and cite the returned passages by number). Do not search for personal planning requests or small talk: for a request like \"make me a workout\" first ask briefly about goal, level, schedule, equipment and injuries.';
   const t0 = performance.now();
   let out = '';
   const base = Math.min(hits.length, 8);
   const searchFn = async (q, offset) => {
-    if (!state.retriever) return { text: 'Knowledge base not available.', hits: [] };
+    if (!state.retriever && !IS_LIGHT_DEVICE) await kbWithin(8000);
+    if (!state.retriever) return { text: 'Knowledge base not available on this device right now; answer from your own expertise and say the sources were not checked.', hits: [] };
     const found = (await state.retriever.search(q, 4, 2)).filter((h) => !hits.some((x) => x.id === h.id));
     const text = found.map((h, i) => `[${base + offset + i + 1}] ${h.citation || h.title}\n${h.text}`).join('\n\n');
     return { text, hits: found };
@@ -209,11 +222,14 @@ async function answerWithGemini(text, hits, subs, body) {
   $('#send').hidden = true; $('#stop').hidden = false;
   let looked = [];
   try {
-    body.innerHTML = '<span class="waiting">Fadi (Gemini) is reading our sources…</span>';
+    body.innerHTML = '<span class="waiting">Fadi is thinking…</span>';
     const res = await gemini.agentAnswer(msgs, {
       searchFn, search: recent, maxTokens: multi ? 4096 : 2048,
-      functions: state.kb ? KB_FUNCTIONS : [],
-      runTool: async (name, args, offset) => runKbTool(state.kb.db, name, args, base + offset + 1),
+      functions: IS_LIGHT_DEVICE && !state.kb ? [] : KB_FUNCTIONS,
+      runTool: async (name, args, offset) => {
+        if (!state.kb) await kbWithin(8000);
+        return state.kb ? runKbTool(state.kb.db, name, args, base + offset + 1) : { text: 'Database not available right now.', hits: [] };
+      },
       onSearch: (q, tool) => {
         const what = { get_food_nutrients: 'Looking up nutrition', get_exercise: 'Looking up the exercise', get_olympic_results: 'Looking up Olympic results' }[tool] || 'Searching our database';
         body.innerHTML = `<span class="waiting">${what}: “${escapeHtml(q)}”…</span>`;
@@ -247,7 +263,8 @@ async function send() {
   let out = '';
   try {
     // Evidence retrieval (skip for small talk like "hey" / "thanks").
-    await kbReady;
+    // Our model needs the evidence; FadiGemini never waits for it (it can answer and search on its own).
+    if (state.choice === 'gemini') { if (!IS_LIGHT_DEVICE) ensureKb(); } else await ensureKb();
     const inConversation = state.history.length > 0;
     let hits = [];
     const subs = [];
