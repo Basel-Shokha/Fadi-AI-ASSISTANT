@@ -230,6 +230,7 @@ async function answerWithGemini(text, hits, subs, body) {
         if (!state.kb) await kbWithin(8000);
         return state.kb ? runKbTool(state.kb.db, name, args, base + offset + 1) : { text: 'Database not available right now.', hits: [] };
       },
+      onRetry: () => { body.innerHTML = '<span class="waiting">Google is busy right now, retrying…</span>'; },
       onSearch: (q, tool) => {
         const what = { get_food_nutrients: 'Looking up nutrition', get_exercise: 'Looking up the exercise', get_olympic_results: 'Looking up Olympic results' }[tool] || 'Searching our database';
         body.innerHTML = `<span class="waiting">${what}: “${escapeHtml(q)}”…</span>`;

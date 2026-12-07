@@ -98,7 +98,7 @@ export class GeminiLLM {
    * searchFn(query) -> Promise<{text: string, hits: object[]}>; onSearch(query) is called for UI status.
    * Returns { text, hits } (all passages Gemini looked at). Throws GeminiError when every model fails.
    */
-  async agentAnswer(messages, { searchFn, runTool, functions = [], onSearch, maxRounds = 2, maxTokens = 2048, search = false } = {}) {
+  async agentAnswer(messages, { searchFn, runTool, functions = [], onSearch, onRetry, maxRounds = 2, maxTokens = 2048, search = false, passes = 3 } = {}) {
     const base = toGeminiRequest(messages, { maxTokens, search: false });
     const tools = [{ functionDeclarations: [{
       name: 'search_knowledge_base',
@@ -109,8 +109,15 @@ export class GeminiLLM {
     let activeTools = search ? [{ google_search: {} }] : tools;
     this.usedWebSearch = search;
     let lastErr = null;
-    for (const [mi, model] of GEMINI_MODELS.entries()) {
-      if (mi > 0) await new Promise((res) => setTimeout(res, 1500)); // brief back-off before the next model
+    // The free tier is often "busy" (503) or briefly rate-limited (429): cycle through the models a few times with
+    // growing pauses (~45 s worst case) before giving up.
+    const attempts = [];
+    for (let pass = 0; pass < passes; pass++) for (const m of GEMINI_MODELS) attempts.push([pass, m]);
+    for (const [ai, [pass, model]] of attempts.entries()) {
+      if (ai > 0) {
+        onRetry?.(ai);
+        await new Promise((res) => setTimeout(res, pass === 0 ? 1500 : 3000 * pass));
+      }
       const contents = base.contents.map((c) => ({ ...c, parts: [...c.parts] }));
       const seen = [];
       try {
